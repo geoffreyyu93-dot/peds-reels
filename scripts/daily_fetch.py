@@ -8,9 +8,9 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
-SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-GEMINI_KEY = os.environ["GEMINI_API_KEY"]
+SUPABASE_URL = os.environ["SUPABASE_URL"].strip().rstrip("/")
+SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
+GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
 MAX_PER_CATEGORY = int(os.environ.get("MAX_PER_CATEGORY", "15"))
 
 USER_AGENT = "PedsReelsClinical/1.0 (Personal Pediatric Literature Summarizer)"
