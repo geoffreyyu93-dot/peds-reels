@@ -1,0 +1,22 @@
+name: Daily PubMed Clinical Fetch
+
+on:
+  schedule:
+    - cron: "0 22 * * *" # 6:00 AM Hong Kong Time daily
+  workflow_dispatch:
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch and summarize clinical papers
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MAX_PER_CATEGORY: "15"
+        run: python scripts/daily_fetch.py
