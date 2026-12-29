@@ -39,7 +39,7 @@ NOISE_FILTER = (
     'NOT ("Animals"[Mesh] NOT "Humans"[Mesh])'
 )
 
-# peds_endo runs first so pediatric endocrine trials in NEJM/Lancet/JAMA/BMJ are claimed by peds_endo
+# peds_endo runs first so pediatric endocrine trials in NEJM/Lancet/JAMA/BMJ stay in peds_endo
 QUERIES = [
     (
         "peds_endo",
@@ -84,13 +84,27 @@ QUERIES = [
 ]
 
 
+def supabase_headers(extra=None):
+    hdrs = {"apikey": SUPABASE_KEY}
+    if SUPABASE_KEY.startswith("eyJ"):
+        hdrs["Authorization"] = f"Bearer {SUPABASE_KEY}"
+    if extra:
+        hdrs.update(extra)
+    return hdrs
+
+
 def http_json(url, method="GET", headers=None, payload=None, timeout=45):
     hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        text = resp.read().decode("utf-8")
-        return json.loads(text) if text.strip() else {}
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8")
+            return json.loads(text) if text.strip() else {}
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        print(f"HTTP {e.code} on {url.split('?')[0]}: {err_body[:400]}")
+        raise
 
 
 def get_existing_pmids():
@@ -98,7 +112,7 @@ def get_existing_pmids():
     pmids = set()
     offset = 0
     batch_size = 1000
-    headers = {"apikey": SUPABASE_KEY, "Authorization": f"Bearer {SUPABASE_KEY}"}
+    headers = supabase_headers()
 
     while True:
         url = f"{SUPABASE_URL}/rest/v1/reels?select=pmid&limit={batch_size}&offset={offset}"
@@ -127,9 +141,7 @@ def search_pubmed(term):
     })
     data = http_json(f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?{params}")
     res = data.get("esearchresult", {})
-    total_count = res.get("count", "0")
-    id_list = res.get("idlist", [])
-    return total_count, id_list
+    return res.get("count", "0"), res.get("idlist", [])
 
 
 def parse_safe_date(art):
@@ -268,10 +280,10 @@ JOURNAL: {article['journal']} ({article['pub_date']})
 ABSTRACT:
 {article['raw_abstract']}
 """
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_KEY}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_KEY}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+        "generationConfig": {"responseMimeType": "application/json"},
     }
 
     for attempt in range(3):
@@ -286,9 +298,9 @@ ABSTRACT:
             raw = res["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(raw)
         except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 2:
+            if e.code in (429, 500, 503) and attempt < 2:
                 wait_s = 15 * (attempt + 1)
-                print(f"Rate limit hit (429), waiting {wait_s}s before retry...")
+                print(f"Temporary Gemini error ({e.code}), waiting {wait_s}s before retry...")
                 time.sleep(wait_s)
             else:
                 raise
@@ -296,12 +308,10 @@ ABSTRACT:
 
 def upsert_reel(record):
     url = f"{SUPABASE_URL}/rest/v1/reels"
-    headers = {
-        "apikey": SUPABASE_KEY,
-        "Authorization": f"Bearer {SUPABASE_KEY}",
+    headers = supabase_headers({
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates",
-    }
+    })
     http_json(url, method="POST", headers=headers, payload=record)
 
 
