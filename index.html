@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>PedsReels Clinical</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --bg:#0b1120; --card:#131c31; --accent:#38bdf8; --endo:#c084fc; --text:#f1f5f9; --muted:#94a3b8; --border:#1e293b; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html,body { margin:0; padding:0; height:100%; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+    button { font-family:inherit; cursor:pointer; border:none; }
+    .hidden { display:none !important; }
+
+    /* Login Screen */
+    #loginView { height:100dvh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .login-box { width:100%; max-width:360px; background:var(--card); border:1px solid var(--border); border-radius:20px; padding:28px; }
+    .login-box h1 { margin:0 0 6px; font-size:24px; }
+    .login-box p { margin:0 0 20px; color:var(--muted); font-size:14px; }
+    .input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--border); background:#0b1120; color:var(--text); font-size:15px; margin-bottom:12px; }
+    .btn-primary { width:100%; padding:13px; border-radius:12px; background:#0284c7; color:#fff; font-weight:600; font-size:15px; }
+
+    /* App Shell */
+    #appView { height:100dvh; display:flex; flex-direction:column; }
+    .topbar { height:52px; padding:0 16px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); background:rgba(11,17,32,.92); flex-shrink:0; }
+    .topbar-title { font-weight:700; font-size:16px; display:flex; align-items:center; gap:8px; }
+    .pill-count { font-size:12px; background:#1e293b; color:var(--accent); padding:3px 9px; border-radius:99px; }
+    .icon-btn { background:transparent; color:var(--muted); font-size:13px; padding:6px 10px; border-radius:8px; }
+
+    /* Vertical Snap Reels Feed */
+    #feedView { flex:1; overflow-y:scroll; scroll-snap-type:y mandatory; scroll-behavior:smooth; }
+    .reel { height:calc(100dvh - 112px); scroll-snap-align:start; scroll-snap-stop:always; padding:18px 16px 20px; display:flex; flex-direction:column; justify-content:space-between; border-bottom:1px solid var(--border); position:relative; }
+    .badges { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+    .badge { font-size:11px; font-weight:700; padding:4px 9px; border-radius:99px; text-transform:uppercase; letter-spacing:.3px; }
+    .badge-gp { background:rgba(56,189,248,.16); color:var(--accent); }
+    .badge-pe { background:rgba(192,132,252,.18); color:var(--endo); }
+    .badge-neutral { background:#1e293b; color:#cbd5e1; }
+    .badge-carry { background:rgba(251,191,36,.16); color:#fbbf24; }
+    .reel-title { font-size:18px; font-weight:700; line-height:1.3; margin:0 0 6px; }
+    .reel-meta { font-size:12px; color:var(--muted); margin-bottom:14px; }
+    .hook-box { background:rgba(2,132,199,.14); border-left:3px solid var(--accent); padding:12px 14px; border-radius:0 12px 12px 0; font-size:15px; font-weight:600; line-height:1.4; margin-bottom:14px; }
+    .bullets { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:10px; font-size:14px; line-height:1.45; color:#e2e8f0; }
+    .reel-actions { display:flex; gap:8px; margin-top:14px; }
+    .act-btn { flex:1; padding:11px 8px; border-radius:12px; background:var(--card); color:var(--text); border:1px solid var(--border); font-size:13px; font-weight:600; }
+    .act-btn.primary { background:#0284c7; border-color:#0284c7; color:#fff; flex:1.5; }
+    .act-btn.saved { background:rgba(251,191,36,.18); border-color:#fbbf24; color:#fbbf24; }
+
+    /* Saved View */
+    #savedView { flex:1; overflow-y:auto; padding:16px; }
+    .folder-card { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:14px; margin-bottom:14px; }
+    .folder-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+    .folder-head h3 { margin:0; font-size:15px; }
+    .merge-btn { background:#0f766e; color:#fff; font-size:12px; font-weight:600; padding:7px 11px; border-radius:10px; }
+    .saved-item { padding:10px 0; border-top:1px solid var(--border); cursor:pointer; }
+    .saved-item-title { font-size:14px; font-weight:600; line-height:1.35; }
+    .saved-item-sub { font-size:12px; color:var(--muted); margin-top:3px; }
+
+    /* Bottom Nav */
+    .bottom-nav { height:60px; display:flex; border-top:1px solid var(--border); background:#0b1120; flex-shrink:0; }
+    .nav-btn { flex:1; background:transparent; color:var(--muted); font-size:13px; font-weight:600; }
+    .nav-btn.active { color:var(--accent); }
+
+    /* Deep-Dive Drawer */
+    #drawerBackdrop { position:fixed; inset:0; background:rgba(0,0,0,.72); z-index:40; display:flex; align-items:flex-end; }
+    .drawer { width:100%; height:90dvh; background:#0f172a; border-radius:20px 20px 0 0; display:flex; flex-direction:column; border-top:1px solid var(--border); }
+    .drawer-head { padding:14px 16px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .drawer-head h2 { margin:0; font-size:15px; line-height:1.3; }
+    .tabs { display:flex; border-bottom:1px solid var(--border); }
+    .tab { flex:1; padding:11px 4px; background:transparent; color:var(--muted); font-size:12px; font-weight:600; border-bottom:2px solid transparent; }
+    .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+    .drawer-body { flex:1; overflow-y:auto; padding:16px; font-size:14px; line-height:1.55; }
+    .drawer-foot { padding:10px 14px; border-top:1px solid var(--border); display:flex; gap:8px; background:#0b1120; }
+    .qa-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:12px; }
+    .chat-msg { padding:10px 12px; border-radius:12px; margin-bottom:8px; font-size:13.5px; white-space:pre-wrap; }
+    .chat-user { background:#0284c7; color:#fff; margin-left:24px; }
+    .chat-ai { background:var(--card); border:1px solid var(--border); margin-right:16px; }
+    .chip-row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+    .chip { background:#1e293b; color:#cbd5e1; font-size:12px; padding:6px 10px; border-radius:99px; }
+    .toast { position:fixed; bottom:74px; left:50%; transform:translateX(-50%); background:#0f766e; color:#fff; padding:9px 16px; border-radius:99px; font-size:13px; font-weight:600; z-index:90; }
+    a { color:var(--accent); }
+    textarea { width:100%; background:#0b1120; color:var(--text); border:1px solid var(--border); border-radius:10px; padding:10px; font-family:inherit; font-size:14px; }
+  </style>
+</head>
+<body>
+  <div id="loginView">
+    <div class="login-box">
+      <h1>PedsReels Clinical</h1>
+      <p>Daily General Pediatrics &amp; Pediatric Endocrinology updates.</p>
+      <input id="emailIn" class="input" type="email" placeholder="Email" />
+      <input id="passIn" class="input" type="password" placeholder="Password" />
+      <button id="loginBtn" class="btn-primary">Sign In</button>
+      <p id="loginErr" style="color:#f87171;margin-top:10px;font-size:13px;"></p>
+    </div>
+  </div>
+
+  <div id="appView" class="hidden">
+    <div class="topbar">
+      <div class="topbar-title">PedsReels <span id="queueCount" class="pill-count">0 left</span></div>
+      <div>
+        <button id="refreshBtn" class="icon-btn">Refresh</button>
+        <button id="logoutBtn" class="icon-btn">Sign Out</button>
+      </div>
+    </div>
+
+    <div id="feedView"></div>
+
+    <div id="savedView" class="hidden">
+      <input id="savedSearch" class="input" placeholder="Search saved topics, drugs, guidelines..." />
+      <div id="savedFolders"></div>
+    </div>
+
+    <div class="bottom-nav">
+      <button id="navFeed" class="nav-btn active">Today's Feed</button>
+      <button id="navSaved" class="nav-btn">Saved &amp; OneNote</button>
+    </div>
+  </div>
+
+  <div id="drawerBackdrop" class="hidden">
+    <div class="drawer">
+      <div class="drawer-head">
+        <h2 id="drawerTitle"></h2>
+        <button id="closeDrawer" class="icon-btn" style="font-size:20px;">&times;</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="breakdown">Breakdown</button>
+        <button class="tab" data-tab="qa">Exam Q&amp;A</button>
+        <button class="tab" data-tab="sources">Sources</button>
+        <button class="tab" data-tab="chat">Ask AI</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+      <div class="drawer-foot">
+        <button id="drawerSaveBtn" class="act-btn">Bookmark</button>
+        <button id="drawerCopyBtn" class="act-btn primary">Copy for OneNote</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const SUPABASE_URL = 'https://nsmsmiqthqttetywsutq.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_1dJCqUO1kml2WHcqppezsw_zSWZjeJp';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let currentUser = null;
+    let feedCards = [];
+    let savedCards = [];
+    let activeCard = null;
+    let activeTab = 'breakdown';
+    let keepUnreadSet = new Set();
+    let broaderMode = false;
+    let viewTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s = '') => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+    function showToast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2400);
+    }
+
+    async function copyRichHtml(html, plainText) {
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'text/html': new Blob([html], { type: 'text/html' }),
+              'text/plain': new Blob([plainText], { type: 'text/plain' })
+            })
+          ]);
+          showToast('Copied! Open OneNote and Paste.');
+          return;
+        }
+      } catch (_) {}
+      const div = document.createElement('div');
+      div.contentEditable = true;
+      div.style.cssText = 'position:fixed;left:-9999px;';
+      div.innerHTML = html;
+      document.body.appendChild(div);
+      const range = document.createRange();
+      range.selectNodeContents(div);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand('copy');
+      document.body.removeChild(div);
+      showToast('Copied! Open OneNote and Paste.');
+    }
+
+    function interleave(items) {
+      const gp = items.filter((x) => x.reel.category === 'gen_peds');
+      const pe = items.filter((x) => x.reel.category === 'peds_endo');
+      const out = [];
+      const max = Math.max(gp.length, pe.length);
+      for (let i = 0; i < max; i++) {
+        if (gp[i]) out.push(gp[i]);
+        if (pe[i]) out.push(pe[i]);
+      }
+      return out;
+    }
+
+    async function loadData() {
+      await sb.rpc('top_up_my_daily_queue');
+
+      const { data: qRows } = await sb
+        .from('user_reels')
+        .select('*, reel:reels(*)')
+        .eq('user_id', currentUser.id)
+        .eq('in_queue', true)
+        .order('queued_at', { ascending: true });
+
+      feedCards = interleave((qRows || []).filter((r) => r.reel));
+      renderFeed();
+
+      const { data: sRows } = await sb
+        .from('user_reels')
+        .select('*, reel:reels(*)')
+        .eq('user_id', currentUser.id)
+        .eq('is_saved', true)
+        .order('saved_at', { ascending: false });
+
+      savedCards = (sRows || []).filter((r) => r.reel);
+      renderSaved();
+    }
+
+    function renderFeed() {
+      $('queueCount').textContent = `${feedCards.length} left`;
+      const container = $('feedView');
+      if (!feedCards.length) {
+        container.innerHTML = `<div class="reel" style="justify-content:center;text-align:center;">
+          <h2>All caught up!</h2>
+          <p style="color:var(--muted);">No unread cards in queue right now. Tap Refresh or wait for tomorrow's 6 AM PubMed fetch.</p>
+        </div>`;
+        return;
+      }
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      container.innerHTML = feedCards.map((item) => {
+        const r = item.reel;
+        const isCarry = item.queued_at && item.queued_at.slice(0, 10) < todayStr;
+        const bullets = (r.key_bullets || []).map((b) => `<li>${esc(b)}</li>`).join('');
+        return `<section class="reel" data-pmid="${esc(r.pmid)}">
+          <div>
+            <div class="badges">
+              <span class="badge ${r.category === 'peds_endo' ? 'badge-pe' : 'badge-gp'}">
+                ${r.category === 'peds_endo' ? 'Peds Endo' : 'Gen Peds'}
+              </span>
+              <span class="badge badge-neutral">${esc(r.topic_folder || 'Clinical')}</span>
+              <span class="badge badge-neutral">${esc(r.evidence_badge || '')}</span>
+              ${isCarry ? '<span class="badge badge-carry">Carryover</span>' : ''}
+            </div>
+            <h2 class="reel-title">${esc(r.title)}</h2>
+            <div class="reel-meta">${esc(r.journal || '')} • ${esc(r.pub_date || '')}</div>
+            <div class="hook-box">${esc(r.hook || '')}</div>
+            <ul class="bullets">${bullets}</ul>
+          </div>
+          <div class="reel-actions">
+            <button class="act-btn ${item.is_saved ? 'saved' : ''}" onclick="toggleSave('${esc(r.pmid)}')">
+              ${item.is_saved ? 'Saved ★' : 'Save ☆'}
+            </button>
+            <button class="act-btn" onclick="toggleKeep('${esc(r.pmid)}', this)">
+              ${keepUnreadSet.has(r.pmid) ? 'Pinned' : 'Keep Unread'}
+            </button>
+            <button class="act-btn primary" onclick="openDrawer('${esc(r.pmid)}')">Deep Dive &amp; AI</button>
+          </div>
+        </section>`;
+      }).join('');
+
+      observeReels();
+    }
+
+    function observeReels() {
+      const obs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio > 0.7) {
+            const pmid = entry.target.dataset.pmid;
+            clearTimeout(viewTimer);
+            viewTimer = setTimeout(() => markViewed(pmid), 2200);
+          }
+        });
+      }, { root: $('feedView'), threshold: 0.7 });
+      document.querySelectorAll('.reel[data-pmid]').forEach((el) => obs.observe(el));
+    }
+
+    async function markViewed(pmid) {
+      if (keepUnreadSet.has(pmid)) return;
+      await sb.from('user_reels').update({
+        in_queue: false,
+        last_shown_at: new Date().toISOString()
+      }).eq('user_id', currentUser.id).eq('pmid', pmid);
+    }
+
+    window.toggleKeep = (pmid, btn) => {
+      if (keepUnreadSet.has(pmid)) {
+        keepUnreadSet.delete(pmid);
+        btn.textContent = 'Keep Unread';
+      } else {
+        keepUnreadSet.add(pmid);
+        btn.textContent = 'Pinned';
+        sb.from('user_reels').update({ in_queue: true }).eq('user_id', currentUser.id).eq('pmid', pmid);
+        showToast('Pinned — will stay in your queue tomorrow.');
+      }
+    };
+
+    window.toggleSave = async (pmid) => {
+      const item = feedCards.find((x) => x.pmid === pmid) || savedCards.find((x) => x.pmid === pmid);
+      if (!item) return;
+      const next = !item.is_saved;
+      item.is_saved = next;
+      await sb.from('user_reels').upsert({
+        user_id: currentUser.id,
+        pmid,
+        is_saved: next,
+        saved_at: next ? new Date().toISOString() : null
+      });
+      showToast(next ? 'Saved to OneNote folder' : 'Removed from Saved');
+      await loadData();
+      if (activeCard && activeCard.pmid === pmid) {
+        activeCard.is_saved = next;
+        updateDrawerFooter();
+      }
+    };
+
+    function renderSaved() {
+      const q = ($('savedSearch').value || '').toLowerCase();
+      const filtered = savedCards.filter((x) => {
+        const r = x.reel;
+        return !q || (r.title + ' ' + r.hook + ' ' + (r.topic_folder || '') + ' ' + (x.personal_note || '')).toLowerCase().includes(q);
+      });
+
+      const groups = {};
+      filtered.forEach((x) => {
+        const f = x.reel.topic_folder || 'General Pediatrics';
+        (groups[f] = groups[f] || []).push(x);
+      });
+
+      const keys = Object.keys(groups).sort();
+      $('savedFolders').innerHTML = keys.length
+        ? keys.map((folder) => {
+            const list = groups[folder];
+            const pmidsJson = esc(JSON.stringify(list.map((i) => i.pmid)));
+            return `<div class="folder-card">
+              <div class="folder-head">
+                <h3>${esc(folder)} (${list.length})</h3>
+                <button class="merge-btn" onclick='mergeFolder("${esc(folder)}", ${pmidsJson}, this)'>Merge for OneNote</button>
+              </div>
+              ${list.map((item) => `<div class="saved-item" onclick="openDrawer('${esc(item.pmid)}')">
+                <div class="saved-item-title">${esc(item.reel.title)}</div>
+                <div class="saved-item-sub">${esc(item.reel.journal || '')} • ${esc(item.reel.evidence_badge || '')}</div>
+              </div>`).join('')}
+            </div>`;
+          }).join('')
+        : '<p style="color:var(--muted);text-align:center;margin-top:40px;">No saved reels yet. Tap Save ★ on any reel to organize it here for OneNote.</p>';
+    }
+
+    window.mergeFolder = async (folder, pmids, btn) => {
+      btn.disabled = true;
+      btn.textContent = 'Merging...';
+      try {
+        const { data, error } = await sb.functions.invoke('merge-topic-notes', {
+          body: { topicFolder: folder, pmids }
+        });
+        if (error) throw error;
+        await copyRichHtml(data.html, data.html.replace(/<[^>]+>/g, ' '));
+      } catch (e) {
+        showToast('Merge failed — try again');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Merge for OneNote';
+      }
+    };
+
+    window.openDrawer = (pmid) => {
+      activeCard = feedCards.find((x) => x.pmid === pmid) || savedCards.find((x) => x.pmid === pmid);
+      if (!activeCard) return;
+      activeTab = 'breakdown';
+      $('drawerTitle').textContent = activeCard.reel.title;
+      $('drawerBackdrop').classList.remove('hidden');
+      document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'breakdown'));
+      updateDrawerFooter();
+      renderDrawerTab();
+    };
+
+    function updateDrawerFooter() {
+      const btn = $('drawerSaveBtn');
+      btn.textContent = activeCard.is_saved ? 'Saved ★' : 'Bookmark ☆';
+      btn.classList.toggle('saved', !!activeCard.is_saved);
+    }
+
+    function renderDrawerTab() {
+      const r = activeCard.reel;
+      const body = $('drawerBody');
+
+      if (activeTab === 'breakdown') {
+        body.innerHTML = `
+          <div style="white-space:pre-wrap;margin-bottom:16px;">${esc(r.deep_dive_markdown || r.raw_abstract)}</div>
+          <label style="font-weight:600;display:block;margin-bottom:6px;">My Personal Clinic Note</label>
+          <textarea id="noteBox" rows="3" placeholder="Add local protocol or clinic pearl...">${esc(activeCard.personal_note || '')}</textarea>
+          <button id="saveNoteBtn" class="act-btn" style="margin-top:8px;width:100%;">Save Personal Note</button>`;
+        $('saveNoteBtn').onclick = async () => {
+          activeCard.personal_note = $('noteBox').value;
+          await sb.from('user_reels').upsert({
+            user_id: currentUser.id,
+            pmid: r.pmid,
+            personal_note: activeCard.personal_note
+          });
+          showToast('Note saved');
+        };
+      } else if (activeTab === 'qa') {
+        const qa = r.exam_qa || [];
+        body.innerHTML = qa.length
+          ? qa.map((q, i) => `<div class="qa-card">
+              <div style="font-weight:700;margin-bottom:8px;">Q${i + 1}: ${esc(q.question)}</div>
+              ${q.options ? `<ul style="padding-left:18px;margin:0 0 10px;">${q.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
+              <button class="act-btn" onclick="this.nextElementSibling.classList.toggle('hidden')">Reveal Answer &amp; Rationale</button>
+              <div class="hidden" style="margin-top:10px;color:#5eead4;">
+                <strong>Answer:</strong> ${esc(q.answer)}<br/>${esc(q.rationale || '')}
+              </div>
+            </div>`).join('')
+          : '<p style="color:var(--muted);">No exam questions generated for this paper.</p>';
+      } else if (activeTab === 'sources') {
+        const refs = r.verified_references || [];
+        body.innerHTML = `
+          <div class="qa-card">
+            <strong>Primary Links (Fact-Check)</strong>
+            <ul style="padding-left:18px;margin:8px 0 0;">
+              <li><a href="https://pubmed.ncbi.nlm.nih.gov/${esc(r.pmid)}/" target="_blank">PubMed Abstract (PMID ${esc(r.pmid)})</a></li>
+              ${r.doi ? `<li><a href="https://doi.org/${esc(r.doi)}" target="_blank">Publisher Full Text (DOI)</a></li>` : ''}
+              ${r.pmcid ? `<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/${esc(r.pmcid)}/" target="_blank">Free PMC Full Text (${esc(r.pmcid)})</a></li>` : ''}
+            </ul>
+          </div>
+          <div class="qa-card">
+            <strong>Original PubMed Abstract</strong>
+            <p style="white-space:pre-wrap;color:#cbd5e1;margin-top:8px;">${esc(r.raw_abstract || '')}</p>
+          </div>
+          ${refs.length ? `<div class="qa-card"><strong>Verified Cited References</strong><ul style="padding-left:18px;margin:8px 0 0;">
+            ${refs.map((x) => `<li style="margin-bottom:6px;"><a href="${esc(x.url)}" target="_blank">${esc(x.title)}</a> <span style="color:var(--muted);">${esc(x.citation || '')}</span></li>`).join('')}
+          </ul></div>` : ''}`;
+      } else if (activeTab === 'chat') {
+        const msgs = activeCard.chat_history || [];
+        body.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span class="badge ${r.pmcid ? 'badge-gp' : 'badge-carry'}">${r.pmcid ? 'PMC Full Text Ready' : 'Abstract Only'}</span>
+            <label style="font-size:12px;color:var(--muted);"><input type="checkbox" id="broaderToggle" ${broaderMode ? 'checked' : ''}/> Include broader guidelines</label>
+          </div>
+          <div class="chip-row">
+            <button class="chip" onclick="askPreset('What were the exact inclusion and exclusion criteria?')">Inclusion criteria?</button>
+            <button class="chip" onclick="askPreset('What was the exact dosing or intervention protocol?')">Dosing protocol?</button>
+            <button class="chip" onclick="askPreset('Summarize subgroup outcomes and adverse effects.')">Adverse effects?</button>
+          </div>
+          <div id="chatLog">${msgs.map((m) => `<div class="chat-msg ${m.role === 'user' ? 'chat-user' : 'chat-ai'}">${esc(m.content)}</div>`).join('')}</div>
+          <div style="display:flex;gap:8px;margin-top:10px;">
+            <input id="chatIn" class="input" style="margin:0;" placeholder="Ask anything about this paper..." />
+            <button id="sendChatBtn" class="act-btn primary" style="flex:0 0 74px;">Ask</button>
+          </div>`;
+        $('broaderToggle').onchange = (e) => { broaderMode = e.target.checked; };
+        $('sendChatBtn').onclick = () => sendQuestion($('chatIn').value);
+      }
+    }
+
+    window.askPreset = (q) => sendQuestion(q);
+
+    async function sendQuestion(q) {
+      const text = (q || '').trim();
+      if (!text) return;
+      const log = $('chatLog');
+      log.innerHTML += `<div class="chat-msg chat-user">${esc(text)}</div><div class="chat-msg chat-ai" id="thinkingMsg">Reading paper...</div>`;
+      if ($('chatIn')) $('chatIn').value = '';
+      try {
+        const { data, error } = await sb.functions.invoke('ask-paper', {
+          body: { pmid: activeCard.pmid, question: text, broaderMode }
+        });
+        if (error) throw error;
+        activeCard.chat_history = data.chat_history;
+        renderDrawerTab();
+      } catch (_) {
+        const th = $('thinkingMsg');
+        if (th) th.textContent = 'Could not reach AI — check your connection and try again.';
+      }
+    }
+
+    $('drawerCopyBtn').onclick = () => {
+      const r = activeCard.reel;
+      const html = `<div>
+        <h2>${esc(r.title)}</h2>
+        <p><strong>${esc(r.journal || '')}</strong> (${esc(r.pub_date || '')}) • ${esc(r.evidence_badge || '')}</p>
+        <p><strong>Clinical Hook:</strong> ${esc(r.hook || '')}</p>
+        <ul>${(r.key_bullets || []).map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+        <h3>Clinical Breakdown</h3><p style="white-space:pre-wrap;">${esc(r.deep_dive_markdown || '')}</p>
+        ${activeCard.personal_note ? `<h3>My Clinic Note</h3><p>${esc(activeCard.personal_note)}</p>` : ''}
+        <h3>Exam Q&amp;A</h3>${(r.exam_qa || []).map((q, i) => `<p><strong>Q${i+1}:</strong> ${esc(q.question)}<br/><strong>Answer:</strong> ${esc(q.answer)} — ${esc(q.rationale || '')}</p>`).join('')}
+        ${(activeCard.chat_history || []).length ? `<h3>Ask-AI Clarifications</h3>${activeCard.chat_history.map((m) => `<p><strong>${m.role === 'user' ? 'Me' : 'AI'}:</strong> ${esc(m.content)}</p>`).join('')}` : ''}
+        <h3>Verified Sources</h3><ul>
+          <li><a href="https://pubmed.ncbi.nlm.nih.gov/${esc(r.pmid)}/">PubMed (PMID ${esc(r.pmid)})</a></li>
+          ${r.doi ? `<li><a href="https://doi.org/${esc(r.doi)}">Publisher DOI</a></li>` : ''}
+          ${r.pmcid ? `<li><a href="https://pmc.ncbi.nlm.nih.gov/articles/${esc(r.pmcid)}/">Free PMC Full Text</a></li>` : ''}
+        </ul></div>`;
+      copyRichHtml(html, `${r.title}\n\n${r.hook}\n\n${r.deep_dive_markdown}`);
+    };
+
+    $('drawerSaveBtn').onclick = () => toggleSave(activeCard.pmid);
+    $('closeDrawer').onclick = () => $('drawerBackdrop').classList.add('hidden');
+    document.querySelectorAll('.tab').forEach((t) => {
+      t.onclick = () => {
+        activeTab = t.dataset.tab;
+        document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+        renderDrawerTab();
+      };
+    });
+
+    $('navFeed').onclick = () => {
+      $('feedView').classList.remove('hidden');
+      $('savedView').classList.add('hidden');
+      $('navFeed').classList.add('active');
+      $('navSaved').classList.remove('active');
+    };
+    $('navSaved').onclick = () => {
+      $('feedView').classList.add('hidden');
+      $('savedView').classList.remove('hidden');
+      $('navSaved').classList.add('active');
+      $('navFeed').classList.remove('active');
+    };
+    $('savedSearch').oninput = renderSaved;
+    $('refreshBtn').onclick = () => { showToast('Refreshing queue...'); loadData(); };
+
+    $('loginBtn').onclick = async () => {
+      $('loginErr').textContent = '';
+      const { error } = await sb.auth.signInWithPassword({
+        email: $('emailIn').value.trim(),
+        password: $('passIn').value
+      });
+      if (error) $('loginErr').textContent = error.message;
+    };
+    $('logoutBtn').onclick = () => sb.auth.signOut();
+
+    sb.auth.onAuthStateChange((_ev, session) => {
+      currentUser = session?.user || null;
+      $('loginView').classList.toggle('hidden', !!currentUser);
+      $('appView').classList.toggle('hidden', !currentUser);
+      if (currentUser) loadData();
+    });
+  </script>
+</body>
+</html>
