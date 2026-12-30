@@ -607,6 +607,86 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+    // Inject Rich Formatting + Audio Playlist Picker UI
+    (function injectUpgradeStylesAndModals() {
+      if (!document.getElementById('pedsUpgradeCss')) {
+        const st = document.createElement('style');
+        st.id = 'pedsUpgradeCss';
+        st.textContent = `
+          .dd-sec {
+            background: var(--surface-elev); border: 1px solid var(--border);
+            border-radius: 14px; padding: 13px 14px; margin-bottom: 12px;
+          }
+          .dd-h {
+            font-size: calc(12.5px * var(--fscale)); font-weight: 800;
+            text-transform: uppercase; letter-spacing: 0.45px; color: var(--gp); margin: 0 0 8px;
+          }
+          .dd-chat-h {
+            font-size: calc(13px * var(--fscale)); font-weight: 800; color: var(--gp); margin: 11px 0 5px;
+          }
+          .dd-chat-h:first-child { margin-top: 0; }
+          .dd-p { margin: 0 0 10px; line-height: 1.62; color: var(--text-soft); }
+          .dd-p:last-child { margin-bottom: 0; }
+          .dd-ul, .dd-ol { margin: 0 0 10px; padding-left: 19px; color: var(--text-soft); }
+          .dd-ul:last-child, .dd-ol:last-child { margin-bottom: 0; }
+          .dd-ul li, .dd-ol li { margin-bottom: 7px; line-height: 1.56; }
+          .dd-ul li:last-child, .dd-ol li:last-child { margin-bottom: 0; }
+          .dd-sec strong, .chat-ai strong { color: var(--text); font-weight: 750; }
+          .dd-code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em;
+            background: rgba(56, 189, 248, 0.12); padding: 1px 5px; border-radius: 5px;
+          }
+          .chat-ai.rich-ai { white-space: normal; margin-right: 4px; padding: 13px 14px; line-height: 1.58; }
+          .src-pill.audio-pill {
+            cursor: pointer; color: var(--text); background: var(--surface-elev);
+            border-color: rgba(56, 189, 248, 0.35);
+          }
+          .plist-item {
+            padding: 10px 11px; border-radius: 12px; border: 1px solid var(--border);
+            background: var(--surface-elev); margin-bottom: 8px; cursor: pointer;
+            display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+          }
+          .plist-item.playing {
+            border-color: var(--gp); background: rgba(56, 189, 248, 0.13);
+          }
+          .plist-title { font-size: 13px; font-weight: 700; line-height: 1.35; }
+          .plist-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+        `;
+        document.head.appendChild(st);
+      }
+
+      // Add "☰ Pick" button into the Audio Bar
+      const modesBox = document.querySelector('#audioBar .audio-modes');
+      if (modesBox && !document.getElementById('playlistPickerBtn')) {
+        const btn = document.createElement('button');
+        btn.id = 'playlistPickerBtn';
+        btn.className = 'amode-pill';
+        btn.textContent = '☰ Pick';
+        modesBox.insertBefore(btn, $('transcriptBtn'));
+      }
+
+      // Inject Playlist Selection Modal
+      if (!document.getElementById('playlistModal')) {
+        const modal = document.createElement('div');
+        modal.id = 'playlistModal';
+        modal.className = 'modal-backdrop hidden';
+        modal.innerHTML = `
+          <div class="modal-card" style="max-height:82dvh;display:flex;flex-direction:column;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h3 style="margin:0;font-size:16.5px;">🎧 Select Paper to Listen</h3>
+              <button id="closePlaylistBtn" class="icon-btn" style="font-size:21px;">&times;</button>
+            </div>
+            <div class="filter-row" style="margin-bottom:10px;">
+              <button id="plistQueueTab" class="filter-pill active">Today's Queue</button>
+              <button id="plistSavedTab" class="filter-pill">Saved ★ (Incl. Done)</button>
+            </div>
+            <input id="plistSearch" class="input" style="margin-bottom:10px;padding:9px 12px;font-size:13.5px;" placeholder="Filter titles, folders, or journals..." />
+            <div id="plistBody" style="overflow-y:auto;flex:1;padding-right:2px;"></div>
+          </div>`;
+        document.body.appendChild(modal);
+      }
+    })();
+
     function folderSvg(folder = '') {
       const f = folder.toLowerCase();
       if (f.includes('diabetes') || f.includes('hematology') || f.includes('hemoglobin'))
@@ -883,7 +963,7 @@
       showToast('Synced offline MTR updates ✓');
     }
 
-    /* ================= STUDIO PODCAST, PLAYLIST PICKER & ANY-PAPER AUDIO ================= */
+    /* ================= DAILY BRIEFING, PLAYLIST PICKER & ANY-PAPER AUDIO ================= */
     function ensureAudioBarOpen() {
       if (!audioOpen) {
         audioOpen = true;
@@ -985,46 +1065,7 @@
       }
     }
 
-    // Play a focused 2-Host discussion on ONE specific paper
-    window.playSinglePaperPodcast = async (pmid) => {
-      const card = findCardAnywhere(pmid);
-      if (!card) return;
-      ensureAudioBarOpen();
-      audioEl.pause();
-      audioMode = 'podcast';
-      $('modePodcastBtn').classList.add('active');
-      $('modeCardsBtn').classList.remove('active');
-      $('audioSave').classList.remove('hidden');
-      $('audioSave').textContent = card.is_saved ? '★' : '☆';
-      $('audioSave').classList.toggle('saved', !!card.is_saved);
-      currentPlayingPmid = pmid;
-
-      $('audioTitle').textContent = `2-Host Deep Dive: ${card.reel.title}`;
-      $('audioStatusTxt').textContent = '🎙️ Recording 2-host paper chat (~20s)...';
-      $('audioPlayPause').disabled = true;
-      try {
-        const { data, error } = await sb.functions.invoke('clinical-tools', {
-          body: { action: 'generate_podcast', single_pmid: pmid }
-        });
-        if (error || data?.error) throw new Error(data?.error || error.message);
-        activeEpisodeTitle = data.title || card.reel.title;
-        activeEpisodeTranscript = data.transcript || null;
-        $('transcriptBtn').classList.toggle('hidden', !(activeEpisodeTranscript && activeEpisodeTranscript.length));
-        $('audioTitle').textContent = activeEpisodeTitle;
-        $('audioStatusTxt').textContent = `🎙️ 2-Host Single Paper • ${data.cached ? 'Cached' : 'Studio'}`;
-        audioEl.src = data.audio_url;
-        audioEl.playbackRate = RATES[rateIdx];
-        updateMediaSession(activeEpisodeTitle, 'Dr. Alex & Dr. Maya • Paper Deep Dive');
-        await audioEl.play();
-      } catch (_) {
-        showToast('Could not build 2-host chat — playing single-host audio');
-        window.playPaperAudio(pmid, 'single');
-      } finally {
-        $('audioPlayPause').disabled = false;
-      }
-    };
-
-    // Play ANY specific paper directly (from Feed, Saved, History, or Deep Dive — even after Done ✓)
+    // Play ANY specific paper directly (from Feed, Saved, History, or Deep Dive — even if marked Done ✓)
     window.playPaperAudio = (pmid, source = 'auto') => {
       ensureAudioBarOpen();
       audioMode = 'cards';
@@ -1652,7 +1693,7 @@
       if (!quizItems.length) {
         box.innerHTML = `<div class="folder-card" style="text-align:center;padding:24px;">
           <h3 style="margin-top:0;">No Completed Cards Yet</h3>
-          <p style="color:var(--muted);font-size:13.5px;">Mark a few reels <strong>Done ✓</strong> or <strong>Save ☆</strong> first—their board vignettes appear here for spaced retention.</p>
+          <p style="color:var(--muted);font-size:13.5px;">Mark a few reels <strong>Done ✓</strong> or <strong>Save ☆</strong> first—their board vignettes will appear here for spaced retention.</p>
         </div>`;
         return;
       }
@@ -1962,7 +2003,6 @@
         body.innerHTML = `
           <div class="source-pills" style="margin-bottom:14px;">
             <button class="src-pill audio-pill" onclick="playPaperAudio('${esc(r.pmid)}')">🔊 Listen (Card)</button>
-            <button class="src-pill audio-pill pod-pill" onclick="playSinglePaperPodcast('${esc(r.pmid)}')">🎙️ 2-Host This Paper</button>
             ${r.doi ? `<a class="src-pill" href="https://doi.org/${esc(r.doi)}" target="_blank" rel="noopener">DOI ↗</a>` : ''}
             <a class="src-pill" href="https://pubmed.ncbi.nlm.nih.gov/${esc(r.pmid)}/" target="_blank" rel="noopener">PubMed ↗</a>
             ${r.pmcid ? `<a class="src-pill pmc" href="https://pmc.ncbi.nlm.nih.gov/articles/${esc(r.pmcid)}/" target="_blank" rel="noopener">PMC Full Text ↗</a>` : ''}
