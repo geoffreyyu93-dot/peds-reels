@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import random
@@ -12,8 +13,13 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
 GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
 MAX_PER_CATEGORY = int(os.environ.get("MAX_PER_CATEGORY", "15"))
+MIN_CLINICAL_SCORE = 7
 
-USER_AGENT = "PedsReelsClinical/1.0 (Personal Pediatric Literature Summarizer)"
+USER_AGENT = "PedsReelsClinical/2.0 (High-Impact Pediatric Clinical Literature Summarizer)"
+GEMINI_ENDPOINT = (
+    f"https://generativelanguage.googleapis.com/v1beta/models/"
+    f"gemini-3.5-flash-lite:generateContent?key={GEMINI_KEY}"
+)
 
 PEDS_POPULATION = (
     '("Child"[Mesh] OR "Adolescent"[Mesh] OR "Infant"[Mesh] OR '
@@ -21,25 +27,38 @@ PEDS_POPULATION = (
     "adolescen*[tiab] OR infant*[tiab] OR neonat*[tiab])"
 )
 
-CLINICAL_STUDY_TYPES_ENDO = (
+HIGH_YIELD_STUDY_TYPES = (
     '("Practice Guideline"[pt] OR "Guideline"[pt] OR "Consensus Development Conference"[pt] OR '
-    '"Randomized Controlled Trial"[pt] OR "Clinical Trial"[pt] OR "Multicenter Study"[pt] OR '
-    '"Systematic Review"[pt] OR "Meta-Analysis"[pt] OR "Observational Study"[pt] OR "Review"[pt])'
+    '"Randomized Controlled Trial"[pt] OR "Clinical Trial, Phase III"[pt] OR '
+    '"Multicenter Study"[pt] OR "Systematic Review"[pt] OR "Meta-Analysis"[pt] OR '
+    '("Review"[pt] AND (guideline*[ti] OR consensus[ti] OR statement[ti] OR recommendation*[ti])))'
 )
 
-CLINICAL_STUDY_TYPES_GP = (
-    '("Practice Guideline"[pt] OR "Guideline"[pt] OR "Consensus Development Conference"[pt] OR '
-    '"Randomized Controlled Trial"[pt] OR "Clinical Trial"[pt] OR "Multicenter Study"[pt] OR '
-    '"Systematic Review"[pt] OR "Meta-Analysis"[pt] OR "Observational Study"[pt])'
-)
-
-NOISE_FILTER = (
+STRICT_EXCLUSIONS = (
     'NOT ("Case Reports"[pt] OR "Letter"[pt] OR "Editorial"[pt] OR '
-    '"Comment"[pt] OR "Published Erratum"[pt]) '
-    'NOT ("Animals"[Mesh] NOT "Humans"[Mesh])'
+    '"Comment"[pt] OR "Published Erratum"[pt] OR "Clinical Trial Protocol"[pt] OR "Preprint"[pt]) '
+    'NOT ("Animals"[Mesh] NOT "Humans"[Mesh]) '
+    'NOT ("study protocol"[ti] OR mice[tiab] OR murine[tiab] OR "in vitro"[tiab] OR zebrafish[tiab])'
 )
 
-# peds_endo runs first so pediatric endocrine trials in NEJM/Lancet/JAMA/BMJ stay in peds_endo
+FLAGSHIP_JOURNALS = {
+    "the new england journal of medicine",
+    "lancet (london, england)",
+    "the lancet",
+    "jama",
+    "bmj (clinical research ed.)",
+    "the lancet. child & adolescent health",
+    "the lancet. diabetes & endocrinology",
+    "jama pediatrics",
+    "pediatrics",
+    "diabetes care",
+    "the journal of clinical endocrinology and metabolism",
+    "endocrine reviews",
+    "nature reviews. endocrinology",
+    "cochrane database of systematic reviews",
+}
+
+# peds_endo runs first so Big-4 pediatric endocrine trials stay in peds_endo
 QUERIES = [
     (
         "peds_endo",
@@ -48,11 +67,10 @@ QUERIES = [
         '   "J Pediatr Endocrinol Metab"[Journal] OR "Ann Pediatr Endocrinol Metab"[Journal] OR '
         '   "Pediatr Obes"[Journal]) '
         "  OR "
-        '  (("J Clin Endocrinol Metab"[Journal] OR "Lancet Diabetes Endocrinol"[Journal] OR '
-        '    "Nat Rev Endocrinol"[Journal] OR "Endocr Rev"[Journal] OR '
-        '    "Eur J Endocrinol"[Journal] OR "Clin Endocrinol (Oxf)"[Journal] OR '
-        '    "Endocr Pract"[Journal] OR "Diabetes Care"[Journal] OR '
-        '    "Diabetologia"[Journal] OR "Diabetes Obes Metab"[Journal] OR '
+        '  (("Lancet Diabetes Endocrinol"[Journal] OR "J Clin Endocrinol Metab"[Journal] OR '
+        '    "Diabetes Care"[Journal] OR "Endocr Rev"[Journal] OR "Nat Rev Endocrinol"[Journal] OR '
+        '    "Eur J Endocrinol"[Journal] OR "Diabetologia"[Journal] OR "Diabetes Obes Metab"[Journal] OR '
+        '    "Clin Endocrinol (Oxf)"[Journal] OR "Endocr Pract"[Journal] OR '
         '    "Thyroid"[Journal] OR "J Bone Miner Res"[Journal] OR "Bone"[Journal]) '
         f"   AND {PEDS_POPULATION}) "
         "  OR "
@@ -63,23 +81,22 @@ QUERIES = [
         '        "Adrenal Gland Diseases"[Mesh] OR "Bone Diseases, Metabolic"[Mesh] OR '
         '        "Pediatric Obesity"[Mesh] OR diabetes[tiab] OR insulin[tiab] OR '
         '        thyroid[tiab] OR puberty[tiab] OR "growth hormone"[tiab] OR adrenal[tiab]))'
-        f") AND {CLINICAL_STUDY_TYPES_ENDO} {NOISE_FILTER}",
+        f") AND {HIGH_YIELD_STUDY_TYPES} {STRICT_EXCLUSIONS}",
     ),
     (
         "gen_peds",
         "("
         '  ("Pediatrics"[Journal] OR "JAMA Pediatr"[Journal] OR '
         '   "Lancet Child Adolesc Health"[Journal] OR "Arch Dis Child"[Journal] OR '
-        '   "J Pediatr"[Journal] OR "Eur J Pediatr"[Journal] OR '
-        '   "Acta Paediatr"[Journal] OR "Pediatr Res"[Journal] OR '
-        '   "Acad Pediatr"[Journal] OR "BMC Pediatr"[Journal] OR '
-        '   "Pediatr Infect Dis J"[Journal] OR "Pediatr Crit Care Med"[Journal] OR '
+        '   "J Pediatr"[Journal] OR "Eur J Pediatr"[Journal] OR "Acta Paediatr"[Journal] OR '
+        '   "Pediatr Res"[Journal] OR "Acad Pediatr"[Journal] OR '
+        '   "Pediatr Crit Care Med"[Journal] OR "Pediatr Infect Dis J"[Journal] OR '
         '   "J Pediatr Gastroenterol Nutr"[Journal] OR "Pediatr Pulmonol"[Journal]) '
         "  OR "
         '  (("N Engl J Med"[Journal] OR "Lancet"[Journal] OR "JAMA"[Journal] OR '
         '    "BMJ"[Journal] OR "Cochrane Database Syst Rev"[Journal]) '
         f"   AND {PEDS_POPULATION})"
-        f") AND {CLINICAL_STUDY_TYPES_GP} {NOISE_FILTER}",
+        f") AND {HIGH_YIELD_STUDY_TYPES} {STRICT_EXCLUSIONS}",
     ),
 ]
 
@@ -93,7 +110,7 @@ def supabase_headers(extra=None):
     return hdrs
 
 
-def http_json(url, method="GET", headers=None, payload=None, timeout=45):
+def http_json(url, method="GET", headers=None, payload=None, timeout=60):
     hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
@@ -103,17 +120,40 @@ def http_json(url, method="GET", headers=None, payload=None, timeout=45):
             return json.loads(text) if text.strip() else {}
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="ignore")
-        print(f"HTTP {e.code} on {url.split('?')[0]}: {err_body[:400]}")
+        print(f"HTTP {e.code} on {url.split('?')[0]}: {err_body[:350]}")
         raise
 
 
+def call_gemini_json(parts):
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+    for attempt in range(3):
+        try:
+            res = http_json(
+                GEMINI_ENDPOINT,
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                payload=payload,
+                timeout=65,
+            )
+            raw = res["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(raw)
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 503) and attempt < 2:
+                wait_s = 15 * (attempt + 1)
+                print(f"Temporary Gemini error ({e.code}), waiting {wait_s}s...")
+                time.sleep(wait_s)
+            else:
+                raise
+
+
 def get_existing_pmids():
-    """Paginates past Supabase's 1,000-row per-request limit."""
     pmids = set()
     offset = 0
     batch_size = 1000
     headers = supabase_headers()
-
     while True:
         url = f"{SUPABASE_URL}/rest/v1/reels?select=pmid&limit={batch_size}&offset={offset}"
         rows = http_json(url, headers=headers)
@@ -125,12 +165,10 @@ def get_existing_pmids():
         if len(rows) < batch_size:
             break
         offset += batch_size
-
     return pmids
 
 
 def search_pubmed(term):
-    """Fetches up to 5,000 PMIDs across the full 3-year window (1,095 days)."""
     params = urllib.parse.urlencode({
         "db": "pubmed",
         "term": term,
@@ -152,7 +190,6 @@ def parse_safe_date(art):
         year = m.group(1) if m else None
     if not year or not year.isdigit():
         return None
-
     month_raw = (art.findtext(".//JournalIssue/PubDate/Month") or "01").strip()
     month_map = {
         "Jan": "01", "Feb": "02", "Mar": "03", "Apr": "04",
@@ -165,9 +202,25 @@ def parse_safe_date(art):
         mm = month_raw.zfill(2)
     else:
         mm = "01"
-
     candidate = f"{year}-{mm}-01"
     return candidate if re.match(r"^\d{4}-(0[1-9]|1[0-2])-01$", candidate) else None
+
+
+def score_article_priority(art):
+    pts = 0
+    pub_types_lower = " ".join(art.get("pub_types", [])).lower()
+    title_lower = art["title"].lower()
+    journal_lower = art["journal"].lower()
+
+    if any(k in pub_types_lower or k in title_lower for k in ("guideline", "consensus", "recommendation", "statement")):
+        pts += 5
+    if journal_lower in FLAGSHIP_JOURNALS:
+        pts += 4
+    if any(k in pub_types_lower for k in ("randomized controlled trial", "meta-analysis", "systematic review")):
+        pts += 3
+    if art.get("pmcid"):
+        pts += 1
+    return pts
 
 
 def fetch_pubmed_xml(pmids):
@@ -186,6 +239,7 @@ def fetch_pubmed_xml(pmids):
         title = "".join(title_el.itertext()).strip() if title_el is not None else ""
         journal = art.findtext(".//Journal/Title", "").strip()
         pub_date = parse_safe_date(art)
+        pub_types = [pt.text.strip() for pt in art.findall(".//PublicationTypeList/PublicationType") if pt.text]
 
         abs_parts = []
         for elem in art.findall(".//Abstract/AbstractText"):
@@ -195,7 +249,7 @@ def fetch_pubmed_xml(pmids):
                 abs_parts.append(f"{label}: {txt}" if label else txt)
         abstract = "\n".join(abs_parts).strip()
 
-        if not pmid or not title or len(abstract) < 140:
+        if not pmid or not title or len(abstract) < 180:
             continue
 
         doi, pmcid = None, None
@@ -216,7 +270,10 @@ def fetch_pubmed_xml(pmids):
             "doi": doi,
             "pmcid": pmcid,
             "raw_abstract": abstract,
+            "pub_types": pub_types,
         })
+
+    articles.sort(key=score_article_priority, reverse=True)
     return articles
 
 
@@ -256,6 +313,63 @@ def normalize_markdown(val):
     return str(val or "")
 
 
+def sanitize_visual_abstract(va):
+    if not isinstance(va, dict):
+        return None
+    vtype = str(va.get("type") or "").strip()
+    headline = []
+    for s in (va.get("headline_stats") or [])[:3]:
+        if isinstance(s, dict) and s.get("value") and s.get("label"):
+            headline.append({
+                "value": str(s["value"]).strip()[:24],
+                "label": str(s["label"]).strip()[:34],
+            })
+
+    cleaned = {
+        "type": vtype,
+        "title": str(va.get("title") or "Visual Summary").strip()[:65],
+        "headline_stats": headline,
+    }
+
+    if vtype == "comparison":
+        bars = []
+        for b in (va.get("bars") or [])[:3]:
+            try:
+                num = float(b.get("value"))
+                if num >= 0 and b.get("label") and b.get("display"):
+                    bars.append({
+                        "label": str(b["label"]).strip()[:38],
+                        "value": num,
+                        "display": str(b["display"]).strip()[:22],
+                    })
+            except (TypeError, ValueError):
+                continue
+        if len(bars) >= 2:
+            cleaned["bars"] = bars
+            cleaned["note"] = str(va.get("note") or "").strip()[:90]
+            return cleaned
+        vtype = "stat_strip"
+
+    if vtype == "flow":
+        steps = []
+        for st in (va.get("steps") or [])[:3]:
+            if isinstance(st, dict) and st.get("stage") and st.get("detail"):
+                steps.append({
+                    "stage": str(st["stage"]).strip()[:32],
+                    "detail": str(st["detail"]).strip()[:85],
+                })
+        if len(steps) >= 2:
+            cleaned["type"] = "flow"
+            cleaned["steps"] = steps
+            return cleaned
+        vtype = "stat_strip"
+
+    if headline:
+        cleaned["type"] = "stat_strip"
+        return cleaned
+    return None
+
+
 def summarize_with_gemini(article, category):
     folder_options = (
         "General Pediatrics, Infectious Disease, Neonatology, Respiratory & Allergy, "
@@ -263,47 +377,147 @@ def summarize_with_gemini(article, category):
         if category == "gen_peds"
         else "Diabetes & DKA, Growth & Puberty, Thyroid, Adrenal & DSD, Bone & Calcium, Obesity & Lipids"
     )
-    prompt = f"""You are a senior pediatric clinical educator. Summarize STRICTLY from the provided abstract. Never invent statistics, dosing, or claims not present in the abstract.
+    prompt = f"""You are a senior pediatric clinical educator selecting ONLY high-yield, high-impact papers suitable for confident clinical practice.
+Summarize STRICTLY from the provided abstract. Never invent statistics, dosing, thresholds, or claims.
+Whenever visual/infographic data is generated in "visual_abstract", double-check every label, number, unit, and step to ensure ZERO wrong information, ZERO ambiguously confusing presentation, ZERO misspellings, and ZERO corrupted formatting.
+
 Return valid JSON with these exact keys:
+- "clinical_relevance_score": integer 1 to 10 rating bedside practice utility for a pediatrician or pediatric endocrinologist (score <7 if purely administrative, health-economics modeling without clinical action, obscure questionnaire validation, or preliminary bench science)
+- "impact_tier": choose ONE from ["Practice Guideline", "Landmark RCT", "Meta-Analysis / Systematic Review", "High-Impact Clinical Study"]
 - "topic_folder": choose ONE best fit from [{folder_options}]
 - "hook": 1 punchy sentence clinical takeaway (max 25 words)
-- "key_bullets": array of 3 concise clinical practice bullets (max 24 words each)
-- "evidence_badge": short label e.g. "RCT • n=412" or "2025 Guideline" or "Systematic Review"
+- "key_bullets": array of 3 concise, actionable clinical bullets (max 24 words each)
+- "evidence_badge": short label e.g. "Multicenter RCT • n=1,240" or "2026 Consensus Guideline" or "Meta-Analysis • 18 Trials"
 - "tags": array of 2-4 short clinical tags without #
 - "deep_dive_markdown": single plain-text string with 3 clear headings: PICO Breakdown, Key Numbers & Outcomes, Clinical Caveats & Limitations
+- "visual_abstract": object summarizing the core visual takeaway using ONLY verified abstract facts:
+  * "headline_stats": array of 2-3 metric pills [{{"value":"e.g. n=840 or ↓ 34%","label":"2-4 word context"}}]
+  * "type": choose "comparison" (ONLY if 2-3 arms share the exact same numeric unit like % or days), "flow" (for guidelines, diagnostic algorithms, or clinical pathways), or "stat_strip"
+  * "title": clear 3-7 word chart title
+  * If type=="comparison": include "bars": [{{"label":"Arm name","value":72.4,"display":"72.4%"}}, ...] and "note": "p-value or CI from abstract"
+  * If type=="flow": include "steps": [{{"stage":"1. Target / Trigger","detail":"concise criterion"}}, {{"stage":"2. Action / Regimen","detail":"concise intervention"}}, {{"stage":"3. Clinical Target","detail":"concise outcome"}}]
 - "exam_qa": array of 2 items:
-  1) {{"type":"mcq","question":"board-style vignette based strictly on this paper","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A","rationale":"1-2 sentences"}}
-  2) {{"type":"qa","question":"rapid-fire clinical recall question","answer":"concise answer","rationale":"1 sentence"}}
+  1) {{"type":"mcq","question":"board-style clinical vignette based strictly on this paper","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A","rationale":"1-2 sentences"}}
+  2) {{"type":"qa","question":"rapid-fire clinic recall question","answer":"concise answer","rationale":"1 sentence"}}
 
 TITLE: {article['title']}
 JOURNAL: {article['journal']} ({article['pub_date']})
+PUBLICATION TYPES: {', '.join(article.get('pub_types', []))}
 ABSTRACT:
 {article['raw_abstract']}
 """
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_KEY}"
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }
+    return call_gemini_json([{"text": prompt}])
 
-    for attempt in range(3):
-        try:
-            res = http_json(
-                url,
-                method="POST",
-                headers={"Content-Type": "application/json"},
-                payload=payload,
-                timeout=60,
+
+def double_check_visual_abstract(article, raw_va):
+    clean_va = sanitize_visual_abstract(raw_va)
+    if not clean_va:
+        return None, False
+
+    qa_prompt = f"""You are a strict Medical Visual Quality Auditor.
+Double-check the generated visual infographic JSON below against the source PubMed abstract for ALL 4 failure modes:
+1. Wrong info: any number, percentage, unit, threshold, or direction of effect not explicitly supported by the abstract.
+2. Ambiguously confusing presentation: incompatible units compared on the same bar chart, unclear labels, or misleading context.
+3. Misspellings: any misspelled drug names, medical terms, abbreviations, or garbled symbols.
+4. Corrupted text: cut-off phrases or broken formatting.
+
+If you find ANY issue, either fix it cleanly in "corrected_visual" (keeping the exact same JSON schema) or set "approved": false if a reliable visual cannot be made.
+
+SOURCE ABSTRACT:
+{article['raw_abstract']}
+
+GENERATED VISUAL JSON:
+{json.dumps(clean_va)}
+
+Return JSON: {{"approved": true, "issues_found": "none or brief description", "corrected_visual": <verified visual JSON object>}}"""
+
+    try:
+        time.sleep(2)
+        audit = call_gemini_json([{"text": qa_prompt}])
+        if not audit.get("approved"):
+            return None, False
+        verified_va = sanitize_visual_abstract(audit.get("corrected_visual") or clean_va)
+        return (verified_va, True) if verified_va else (None, False)
+    except Exception as e:
+        print(f"Visual QA audit fallback for PMID {article['pmid']}: {e}")
+        return clean_va, False
+
+
+def verify_image_bytes(img_bytes):
+    if not img_bytes or len(img_bytes) < 8192 or len(img_bytes) > 3_500_000:
+        return None
+    if img_bytes[:3] == b"\xff\xd8\xff" and b"\xff\xd9" in img_bytes[-64:]:
+        return "image/jpeg"
+    if img_bytes[:8] == b"\x89PNG\r\n\x1a\n" and b"IEND" in img_bytes[-64:]:
+        return "image/png"
+    if img_bytes[:4] == b"RIFF" and img_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def fetch_and_verify_pmc_figure(article):
+    pmcid = article.get("pmcid")
+    if not pmcid:
+        return None, None
+
+    try:
+        pmc_url = f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/"
+        req = urllib.request.Request(pmc_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=18) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+
+        fig_blocks = re.findall(r"<figure\b[^>]*>(.*?)</figure>", html, flags=re.DOTALL | re.IGNORECASE)
+        candidates = []
+        for block in fig_blocks[:3]:
+            img_m = re.search(
+                r'<img\b[^>]+src=["\']((?:https://cdn\.ncbi\.nlm\.nih\.gov)?/pmc/blobs/[^"\']+\.(?:jpg|jpeg|png|webp))["\']',
+                block,
+                flags=re.IGNORECASE,
             )
-            raw = res["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(raw)
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 503) and attempt < 2:
-                wait_s = 15 * (attempt + 1)
-                print(f"Temporary Gemini error ({e.code}), waiting {wait_s}s before retry...")
-                time.sleep(wait_s)
-            else:
-                raise
+            if not img_m:
+                continue
+            img_url = img_m.group(1)
+            if img_url.startswith("/"):
+                img_url = "https://cdn.ncbi.nlm.nih.gov" + img_url
+            cap_m = re.search(r"<figcaption\b[^>]*>(.*?)</figcaption>", block, flags=re.DOTALL | re.IGNORECASE)
+            raw_cap = re.sub(r"<[^>]+>", " ", cap_m.group(1) if cap_m else "")
+            raw_cap = re.sub(r"\s+", " ", raw_cap).strip()
+            candidates.append((img_url, raw_cap[:500]))
+
+        for img_url, raw_cap in candidates[:2]:
+            img_req = urllib.request.Request(img_url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(img_req, timeout=15) as img_resp:
+                img_bytes = img_resp.read()
+
+            mime_type = verify_image_bytes(img_bytes)
+            if not mime_type:
+                continue
+
+            vision_prompt = f"""Double-check this peer-reviewed medical article image before displaying it on a mobile clinical revision card.
+Reject ("approved": false) if ANY of the following apply:
+1. Corrupted, blurry, cut-off, low-resolution, or unreadable text/axes on a phone screen.
+2. Wrong, irrelevant, or mismatched image (e.g., publisher logo, author portrait, raw laboratory gel/blot, or purely administrative CONSORT box with no clinical takeaway).
+3. Ambiguously confusing presentation without self-explanatory labels, or visible misspellings/garbled text.
+
+Approve ("approved": true) ONLY clean, legible clinical algorithms, flowcharts, graphical abstracts, survival/outcome curves, or forest plots that directly aid clinical understanding of the paper below.
+
+PAPER TITLE: {article['title']}
+ORIGINAL CAPTION: {raw_cap}
+
+Return JSON: {{"approved": true, "clean_caption": "1 clear clinical sentence explaining the figure takeaway (max 28 words)"}}"""
+
+            b64_img = base64.b64encode(img_bytes).decode("ascii")
+            time.sleep(2)
+            vision_res = call_gemini_json([
+                {"inlineData": {"mimeType": mime_type, "data": b64_img}},
+                {"text": vision_prompt},
+            ])
+            if vision_res.get("approved") and vision_res.get("clean_caption"):
+                return img_url, str(vision_res["clean_caption"]).strip()
+    except Exception as e:
+        print(f"PMC figure check skipped for {pmcid}: {e}")
+
+    return None, None
 
 
 def upsert_reel(record):
@@ -322,10 +536,10 @@ def main():
     for category, query in QUERIES:
         total_pool, all_pmids = search_pubmed(query)
         unseen_pmids = [p for p in all_pmids if p not in existing]
-        print(f"[{category}] 3-year PubMed pool: {total_pool} total | {len(unseen_pmids)} unseen")
+        print(f"[{category}] High-impact 3-year PubMed pool: {total_pool} total | {len(unseen_pmids)} unseen")
 
         random.shuffle(unseen_pmids)
-        candidate_pmids = unseen_pmids[: MAX_PER_CATEGORY + 12]
+        candidate_pmids = unseen_pmids[: MAX_PER_CATEGORY + 25]
         articles = fetch_pubmed_xml(candidate_pmids)
         added = 0
 
@@ -336,14 +550,27 @@ def main():
                 continue
             try:
                 summary = summarize_with_gemini(art, category)
+                clin_score = int(summary.get("clinical_relevance_score") or 8)
+                if clin_score < MIN_CLINICAL_SCORE:
+                    print(f"[{category}] Rejected low-yield paper ({clin_score}/10): PMID {art['pmid']}")
+                    existing.add(art["pmid"])
+                    time.sleep(4)
+                    continue
+
+                verified_va, va_ok = double_check_visual_abstract(art, summary.get("visual_abstract"))
+                fig_url, fig_caption = fetch_and_verify_pmc_figure(art)
                 refs = fetch_verified_refs(art["pmid"])
+
                 raw_tags = summary.get("tags") or []
                 clean_tags = [str(t).lstrip("#").strip() for t in raw_tags if str(t).strip()][:5]
                 bullets = [str(b).strip() for b in (summary.get("key_bullets") or []) if str(b).strip()][:4]
 
+                clean_art = {k: v for k, v in art.items() if k != "pub_types"}
                 record = {
-                    **art,
+                    **clean_art,
                     "category": category,
+                    "impact_tier": str(summary.get("impact_tier") or "High-Impact Clinical Study").strip(),
+                    "clinical_score": clin_score,
                     "topic_folder": str(summary.get("topic_folder") or "General Pediatrics").strip(),
                     "hook": str(summary.get("hook") or art["title"]).strip(),
                     "key_bullets": bullets,
@@ -352,12 +579,17 @@ def main():
                     "deep_dive_markdown": normalize_markdown(summary.get("deep_dive_markdown")),
                     "exam_qa": summary.get("exam_qa") if isinstance(summary.get("exam_qa"), list) else [],
                     "verified_references": refs,
+                    "visual_abstract": verified_va,
+                    "figure_url": fig_url,
+                    "figure_caption": fig_caption,
+                    "visual_verified": bool(va_ok or fig_url),
                 }
                 upsert_reel(record)
                 existing.add(art["pmid"])
                 added += 1
-                print(f"[{category}] Saved {added}/{MAX_PER_CATEGORY}: PMID {art['pmid']} ({art['journal']})")
-                time.sleep(10)
+                fig_note = " + Verified PMC Figure" if fig_url else ""
+                print(f"[{category}] Saved {added}/{MAX_PER_CATEGORY} (Score {clin_score}/10{fig_note}): PMID {art['pmid']} ({art['journal']})")
+                time.sleep(8)
             except Exception as e:
                 print(f"[{category}] Skipped PMID {art['pmid']}: {e}")
                 time.sleep(5)
