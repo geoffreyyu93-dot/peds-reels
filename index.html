@@ -193,4 +193,433 @@
     .stat-tile.pos .stat-val { color: var(--emerald); }
     .stat-tile.warn { border-top-color: var(--ho); }
     .stat-tile.warn .stat-val { color: var(--ho); }
-    .stat-val { font-size: calc(14.5px * var(--fscale)); font-weight: 800; color: var(--text); letter-spacing: -
+    .stat-val { font-size: calc(14.5px * var(--fscale)); font-weight: 800; color: var(--text); letter-spacing: -0.3px; }
+    .stat-lbl { font-size: 10.5px; color: var(--muted); margin-top: 2px; line-height: 1.2; }
+
+    .visual-card { background: var(--surface); backdrop-filter: blur(14px); border: 1px solid var(--border); border-radius: 15px; padding: 10px 12px; }
+    .visual-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 7px; font-size: 11.5px; font-weight: 700; color: var(--text-soft); }
+    .bar-row { margin-bottom: 7px; }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-labels { display: flex; justify-content: space-between; font-size: calc(12px * var(--fscale)); margin-bottom: 3px; font-weight: 600; }
+    .bar-track { height: 8px; background: var(--surface-elev); border-radius: 99px; overflow: hidden; }
+    .bar-fill {
+      height: 100%; width: 0%; border-radius: 99px;
+      background: linear-gradient(90deg, var(--accent, var(--gp)), var(--emerald));
+      transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reel.in-view .bar-fill { width: var(--w, 50%); }
+    .visual-note { font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+    .flow-grid { display: flex; flex-direction: column; gap: 6px; }
+    .flow-step { display: flex; gap: 8px; align-items: baseline; background: var(--surface-elev); padding: 7px 10px; border-radius: 10px; font-size: calc(12px * var(--fscale)); line-height: 1.35; }
+    .flow-stage { font-weight: 750; color: var(--accent, var(--gp)); white-space: nowrap; font-size: 11.5px; }
+
+    .pmc-fig-box { background: var(--surface); border: 1px solid var(--border); border-radius: 15px; padding: 9px; display: flex; gap: 11px; align-items: center; cursor: pointer; }
+    .pmc-thumb { width: 84px; height: 70px; object-fit: contain; background: #fff; border-radius: 9px; flex-shrink: 0; padding: 3px; }
+    .pmc-cap { font-size: calc(12px * var(--fscale)); line-height: 1.35; color: var(--text-soft); }
+    .pmc-tap { font-size: 10.5px; font-weight: 700; color: var(--gp); margin-top: 4px; }
+
+    /* Bottom-Line Clinical Pearl Callout */
+    .pearl-box {
+      background: linear-gradient(135deg, rgba(2,132,199,0.14), rgba(126,34,206,0.08));
+      border-left: 3.5px solid var(--accent, var(--gp)); padding: 9px 12px; border-radius: 0 12px 12px 0;
+    }
+    .pearl-lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent, var(--gp)); margin-bottom: 3px; }
+    .pearl-txt { font-size: calc(13.8px * var(--fscale)); font-weight: 650; line-height: 1.38; }
+
+    .bullets { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: calc(13.2px * var(--fscale)); line-height: 1.42; color: var(--text-soft); }
+    .note-preview { background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.35); border-radius: 11px; padding: 8px 11px; font-size: calc(12.5px * var(--fscale)); line-height: 1.35; cursor: pointer; }
+    .note-preview strong { color: var(--gold); }
+
+    /* Reel Bottom Actions */
+    .reel-actions { display: flex; gap: 7px; padding-top: 10px; flex-shrink: 0; }
+    .act-btn {
+      flex: 1; padding: 10px 6px; border-radius: 12px; background: var(--surface);
+      color: var(--text); border: 1px solid var(--border); font-size: 12.5px; font-weight: 650; text-align: center;
+    }
+    .act-btn.done { background: rgba(52,211,153,0.16); border-color: rgba(52,211,153,0.42); color: var(--emerald); font-weight: 750; }
+    .act-btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: transparent; color: #fff; flex: 1.35; }
+    .act-btn.saved { background: rgba(251,191,36,0.16); border-color: rgba(251,191,36,0.45); color: var(--gold); }
+
+    /* Studio Podcast & Card Audio Bar */
+    #audioBar {
+      height: 78px; padding: 7px 12px; background: var(--surface-solid);
+      border-top: 1.5px solid var(--gp); display: flex; flex-direction: column; justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .audio-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .audio-modes { display: flex; gap: 4px; overflow-x: auto; }
+    .audio-modes::-webkit-scrollbar { display: none; }
+    .amode-pill {
+      font-size: 10.5px; font-weight: 750; padding: 3px 8.5px; border-radius: 99px;
+      background: var(--surface-elev); color: var(--muted); border: 1px solid var(--border); white-space: nowrap;
+    }
+    .amode-pill.active { background: rgba(56,189,248,0.18); color: var(--gp); border-color: var(--gp); }
+    .audio-bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .audio-title { flex: 1; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .audio-ctrls { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .audio-btn {
+      background: var(--surface-elev); color: var(--text); border: 1px solid var(--border);
+      border-radius: 9px; padding: 6px 8.5px; font-size: 12px; font-weight: 750;
+    }
+    .audio-btn.play { background: var(--primary); color: #fff; border-color: transparent; min-width: 34px; }
+    .audio-btn.saved { color: var(--gold); border-color: rgba(251,191,36,0.45); }
+
+    /* Playlist Picker Items */
+    .plist-item {
+      padding: 10px 11px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface-elev); margin-bottom: 8px; cursor: pointer;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    }
+    .plist-item.playing { border-color: var(--gp); background: rgba(56, 189, 248, 0.13); }
+    .plist-title { font-size: 13px; font-weight: 700; line-height: 1.35; }
+    .plist-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+    /* Saved, History & Quiz Views */
+    #savedView, #historyView, #quizView { flex: 1; overflow-y: auto; padding: 14px; }
+    .filter-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .filter-pill { padding: 7px 12px; border-radius: 99px; font-size: 12.5px; font-weight: 650; background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+    .filter-pill.active { background: rgba(56,189,248,0.16); color: var(--gp); border-color: var(--gp); }
+    .folder-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 14px; margin-bottom: 14px; }
+    .folder-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .folder-head h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+    .merge-btn { background: linear-gradient(135deg, #0f766e, #0d9488); color: #fff; font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 10px; }
+    .saved-item { padding: 11px 0; border-top: 1px solid var(--border); cursor: pointer; }
+    .saved-item-title { font-size: 14px; font-weight: 700; line-height: 1.35; }
+    .saved-item-sub { font-size: 12px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hist-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 13px; margin-bottom: 11px; cursor: pointer; }
+    .hist-actions { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
+    .mini-btn { padding: 5px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 700; background: var(--surface-elev); color: var(--text); border: 1px solid var(--border); }
+    .mini-btn.saved { color: var(--gold); border-color: rgba(251,191,36,0.45); background: rgba(251,191,36,0.14); }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 60;
+      display: flex; align-items: center; justify-content: center; padding: 18px; backdrop-filter: blur(5px);
+    }
+    .modal-card {
+      width: 100%; max-width: 400px; background: var(--surface-solid); border: 1px solid var(--border);
+      border-radius: 22px; padding: 20px; box-shadow: 0 24px 48px rgba(0,0,0,0.45);
+    }
+    .spec-opt {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--border);
+      background: var(--surface-elev); margin-bottom: 9px; cursor: pointer;
+    }
+    .spec-opt.checked { border-color: var(--gp); background: rgba(56,189,248,0.10); }
+
+    /* Bottom Nav */
+    .bottom-nav { height: 58px; display: flex; border-top: 1px solid var(--border); background: var(--surface-solid); flex-shrink: 0; }
+    .nav-btn { flex: 1; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 750; }
+    .nav-btn.active { color: var(--gp); }
+
+    /* Drawer, Structured Deep Dive & Ask AI */
+    #drawerBackdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.74); z-index: 50; display: flex; align-items: flex-end; backdrop-filter: blur(4px); }
+    .drawer { width: 100%; height: 90dvh; background: var(--surface-solid); border-radius: 22px 22px 0 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+    .drawer-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .drawer-head h2 { margin: 0; font-size: 15px; line-height: 1.3; }
+    .tabs { display: flex; border-bottom: 1px solid var(--border); }
+    .tab { flex: 1; padding: 11px 4px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; border-bottom: 2px solid transparent; }
+    .tab.active { color: var(--gp); border-bottom-color: var(--gp); }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 16px; font-size: calc(14px * var(--fscale)); line-height: 1.55; }
+    .drawer-foot { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; background: var(--bg); }
+    .qa-card { background: var(--surface-elev); border: 1px solid var(--border); border-radius: 14px; padding: 13px; margin-bottom: 12px; }
+    .mcq-opt {
+      width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 7px; border-radius: 10px;
+      background: var(--surface-solid); color: var(--text); border: 1px solid var(--border); font-size: 13.5px;
+    }
+    .mcq-opt.correct { border-color: var(--emerald); background: rgba(52,211,153,0.16); color: var(--emerald); font-weight: 700; }
+    .mcq-opt.wrong { border-color: var(--danger); background: rgba(248,113,113,0.14); color: var(--danger); }
+
+    .dd-sec {
+      background: var(--surface-elev); border: 1px solid var(--border);
+      border-radius: 14px; padding: 13px 14px; margin-bottom: 12px;
+    }
+    .dd-h {
+      font-size: calc(12.5px * var(--fscale)); font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.45px; color: var(--gp); margin: 0 0 8px;
+    }
+    .dd-chat-h {
+      font-size: calc(13px * var(--fscale)); font-weight: 800; color: var(--gp); margin: 11px 0 5px;
+    }
+    .dd-chat-h:first-child { margin-top: 0; }
+    .dd-p { margin: 0 0 10px; line-height: 1.62; color: var(--text-soft); }
+    .dd-p:last-child { margin-bottom: 0; }
+    .dd-ul, .dd-ol { margin: 0 0 10px; padding-left: 19px; color: var(--text-soft); }
+    .dd-ul:last-child, .dd-ol:last-child { margin-bottom: 0; }
+    .dd-ul li, .dd-ol li { margin-bottom: 7px; line-height: 1.56; }
+    .dd-ul li:last-child, .dd-ol li:last-child { margin-bottom: 0; }
+    .dd-sec strong, .chat-ai strong { color: var(--text); font-weight: 750; }
+    .dd-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em;
+      background: rgba(56, 189, 248, 0.12); padding: 1px 5px; border-radius: 5px;
+    }
+
+    .chat-msg { padding: 10px 12px; border-radius: 12px; margin-bottom: 8px; font-size: 13.5px; white-space: pre-wrap; }
+    .chat-user { background: var(--primary); color: #fff; margin-left: 24px; }
+    .chat-ai { background: var(--surface-elev); border: 1px solid var(--border); margin-right: 16px; }
+    .chat-ai.rich-ai { white-space: normal; margin-right: 4px; padding: 13px 14px; line-height: 1.58; }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .chip { background: var(--surface-elev); color: var(--text-soft); border: 1px solid var(--border); font-size: 12px; padding: 6px 10px; border-radius: 99px; }
+    textarea { width: 100%; background: var(--surface-elev); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px; font-family: inherit; font-size: 14px; }
+
+    /* Lightbox & Toast */
+    #lightbox { position: fixed; inset: 0; background: rgba(5, 8, 17, 0.94); z-index: 80; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 18px; }
+    #lightbox img { max-width: 100%; max-height: 72dvh; border-radius: 12px; background: #fff; padding: 6px; object-fit: contain; }
+    #lightboxCap { color: #e2e8f0; font-size: 13px; line-height: 1.45; margin-top: 14px; max-width: 560px; text-align: center; }
+
+    .toast {
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      background: #0f766e; color: #fff; padding: 9px 16px; border-radius: 99px;
+      font-size: 13px; font-weight: 700; z-index: 95; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+      display: flex; align-items: center; gap: 10px; white-space: nowrap;
+    }
+    body.audio-open .toast { bottom: 148px; }
+    .toast-undo { background: rgba(255,255,255,0.22); color: #fff; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <div id="loginView">
+    <div class="login-box">
+      <h1>PedsReels Clinical</h1>
+      <p>High-impact Pediatrics, Endocrinology &amp; Hem/Onc/BMT literature with studio podcast audio.</p>
+      <input id="emailIn" class="input" type="email" placeholder="Email" />
+      <input id="passIn" class="input" type="password" placeholder="Password" />
+      <input id="anonKeyFallback" class="input hidden" type="text" placeholder="Paste Supabase Publishable (anon) Key" />
+      <button id="loginBtn" class="btn-primary">Sign In</button>
+      <p id="loginErr" style="color:#f87171;margin-top:10px;font-size:13px;"></p>
+    </div>
+  </div>
+
+  <div id="appView" class="hidden">
+    <div class="topbar">
+      <div class="brand">
+        PedsReels
+        <span id="queueCount" class="pill-count">0 left</span>
+        <span id="offlineBadge" class="offline-pill hidden">Offline</span>
+      </div>
+      <div class="top-actions">
+        <button id="addPaperBtn" class="icon-btn" title="Add Paper by PMID or DOI">＋</button>
+        <button id="listenBtn" class="icon-btn" title="Studio Podcast &amp; Audio">🎧</button>
+        <button id="fontBtn" class="icon-btn" title="Post-Call Text Size">A+</button>
+        <button id="specBtn" class="icon-btn" title="Choose Subspecialties">⚙️</button>
+        <button id="themeBtn" class="icon-btn" title="Light/Dark Mode">☀️</button>
+        <button id="refreshBtn" class="icon-btn">Sync</button>
+        <button id="logoutBtn" class="icon-btn">Out</button>
+      </div>
+    </div>
+    <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+
+    <div id="catBar" class="cat-bar"></div>
+    <div id="pullHint">↻ Release to sync queue</div>
+
+    <div id="feedView"></div>
+
+    <div id="savedView" class="hidden">
+      <input id="savedSearch" class="input" placeholder="Search saved papers, drugs, or your clinic notes..." />
+      <div class="filter-row">
+        <button id="filterAllBtn" class="filter-pill active">All Saved</button>
+        <button id="filterNotesBtn" class="filter-pill">With My Notes 📝</button>
+      </div>
+      <div id="savedFolders"></div>
+    </div>
+
+    <div id="quizView" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0;font-size:16px;">🧠 2-Minute Spaced Review</h3>
+          <div id="quizSub" style="font-size:12px;color:var(--muted);">5 board-style questions from your read &amp; saved papers</div>
+        </div>
+        <button id="newQuizBtn" class="merge-btn">New Set</button>
+      </div>
+      <div id="quizContainer"></div>
+    </div>
+
+    <div id="historyView" class="hidden">
+      <input id="historySearch" class="input" placeholder="Search missed papers by drug, disease, journal, or PMID..." />
+      <div class="filter-row">
+        <button id="histReadBtn" class="filter-pill active">Recently Read</button>
+        <button id="histAllBtn" class="filter-pill">Search All Library</button>
+      </div>
+      <div id="historyResults"></div>
+    </div>
+
+    <!-- Studio Podcast & Card Audio Player (Native HTML5 Audio = Lock-Screen Safe) -->
+    <div id="audioBar" class="hidden">
+      <audio id="studioAudio" preload="auto"></audio>
+      <div class="audio-top">
+        <div class="audio-modes">
+          <button id="modePodcastBtn" class="amode-pill active">🎙️ 2-Host Briefing</button>
+          <button id="modeCardsBtn" class="amode-pill">🎧 Card Queue</button>
+          <button id="playlistPickerBtn" class="amode-pill">☰ Pick</button>
+          <button id="transcriptBtn" class="amode-pill hidden">Script</button>
+        </div>
+        <span id="audioStatusTxt" style="font-size:10.5px;color:var(--emerald);font-weight:700;white-space:nowrap;">Lock-screen ready</span>
+      </div>
+      <div class="audio-bot">
+        <div id="audioTitle" class="audio-title">Tap Play to start</div>
+        <div class="audio-ctrls">
+          <button id="audioPrev" class="audio-btn" title="Back / Prev">⏮</button>
+          <button id="audioPlayPause" class="audio-btn play" title="Play/Pause">▶</button>
+          <button id="audioNext" class="audio-btn" title="Skip / Next">⏭</button>
+          <button id="audioRate" class="audio-btn" title="Speed">1×</button>
+          <button id="audioSave" class="audio-btn" title="Bookmark">☆</button>
+          <button id="audioClose" class="audio-btn" title="Close">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-nav">
+      <button id="navFeed" class="nav-btn active">Quota</button>
+      <button id="navSaved" class="nav-btn">Saved</button>
+      <button id="navQuiz" class="nav-btn">🧠 Quiz</button>
+      <button id="navHistory" class="nav-btn">Search</button>
+    </div>
+  </div>
+
+  <!-- Subspecialty Picker Modal -->
+  <div id="specModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="margin:0 0 6px;font-size:18px;">⚙️ My Subspecialties</h3>
+      <p style="margin:0 0 14px;font-size:13px;color:var(--muted);line-height:1.4;">
+        Choose the specialties you want in your daily 30-card quota. Your feed and filters adapt automatically.
+      </p>
+      <div id="specOptionsList"></div>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button id="closeSpecBtn" class="act-btn">Cancel</button>
+        <button id="saveSpecBtn" class="act-btn primary">Save &amp; Rebalance Queue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paste PMID / DOI Modal -->
+  <div id="addModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 style="margin:0 0 6px;font-size:18px;">＋ Add Any Paper</h3>
+      <p style="margin:0 0 12px;font-size:13px;color:var(--muted);line-height:1.4;">
+        Paste a PubMed link, numeric PMID, or DOI shared on WhatsApp or ward rounds.
+      </p>
+      <input id="pmidInput" class="input" placeholder="e.g. 39481234 or 10.1056/NEJMoa... or PubMed URL" />
+      <select id="pmidCatSelect" class="input" style="margin-bottom:14px;">
+        <option value="auto">Auto-detect Subspecialty (AI)</option>
+        <option value="gen_peds">General Pediatrics</option>
+        <option value="peds_endo">Pediatric Endocrinology</option>
+        <option value="peds_heme_onc">Pediatric Hem / Onc / BMT</option>
+      </select>
+      <div style="display:flex;gap:8px;">
+        <button id="closeAddBtn" class="act-btn">Cancel</button>
+        <button id="submitAddBtn" class="act-btn primary">Fetch &amp; Build Reel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Audio Playlist Picker Modal (Today's Queue + Saved Papers Including Done) -->
+  <div id="playlistModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-height:82dvh;display:flex;flex-direction:column;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;font-size:16.5px;">🎧 Select Paper to Listen</h3>
+        <button id="closePlaylistBtn" class="icon-btn" style="font-size:21px;">&times;</button>
+      </div>
+      <div class="filter-row" style="margin-bottom:10px;">
+        <button id="plistQueueTab" class="filter-pill active">Today's Queue</button>
+        <button id="plistSavedTab" class="filter-pill">Saved ★ (Incl. Done)</button>
+      </div>
+      <input id="plistSearch" class="input" style="margin-bottom:10px;padding:9px 12px;font-size:13.5px;" placeholder="Filter titles, folders, or journals..." />
+      <div id="plistBody" style="overflow-y:auto;flex:1;padding-right:2px;"></div>
+    </div>
+  </div>
+
+  <!-- Podcast Transcript Modal -->
+  <div id="scriptModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-height:80dvh;display:flex;flex-direction:column;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 id="scriptModalTitle" style="margin:0;font-size:16px;">🎙️ Briefing Transcript</h3>
+        <button id="closeScriptBtn" class="icon-btn" style="font-size:20px;">&times;</button>
+      </div>
+      <div id="scriptModalBody" style="overflow-y:auto;font-size:13.5px;line-height:1.5;"></div>
+    </div>
+  </div>
+
+  <!-- Deep Dive Drawer -->
+  <div id="drawerBackdrop" class="hidden">
+    <div class="drawer">
+      <div class="drawer-head">
+        <h2 id="drawerTitle"></h2>
+        <button id="closeDrawer" class="icon-btn" style="font-size:22px;">&times;</button>
+      </div>
+      <div class="tabs">
+        <button class="tab active" data-tab="breakdown">Breakdown &amp; Note</button>
+        <button class="tab" data-tab="qa">Exam Q&amp;A</button>
+        <button class="tab" data-tab="sources">Sources</button>
+        <button class="tab" data-tab="chat">Ask AI</button>
+      </div>
+      <div id="drawerBody" class="drawer-body"></div>
+      <div class="drawer-foot">
+        <button id="drawerDoneBtn" class="act-btn done">Done ✓</button>
+        <button id="drawerSaveBtn" class="act-btn">Save ☆</button>
+        <button id="drawerCopyBtn" class="act-btn primary">Copy for OneNote</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lightbox" class="hidden">
+    <img id="lightboxImg" src="" alt="Verified Clinical Figure" />
+    <div id="lightboxCap"></div>
+    <div style="display:flex;gap:10px;margin-top:16px;">
+      <a id="lightboxSrc" href="#" target="_blank" rel="noopener" class="src-pill pmc" style="padding:8px 14px;">Open Full PMC Article ↗</a>
+      <button id="closeLightbox" class="act-btn" style="padding:8px 18px;flex:none;">Close</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const SUPABASE_URL = 'https://nsmsmiqthqttetywsutq.supabase.co';
+    const HARDCODED_ANON_KEY = 'sb_publishable_1dJCqUO1kml2WHcqppezsw_zSWZjeJp';
+
+    const SPECIALTY_META = {
+      gen_peds: {
+        short: 'Gen Peds',
+        full: 'General Pediatrics',
+        desc: 'Hospital medicine, ID, NICU, PICU, ER, Respiratory, GI',
+        theme: 'theme-gp',
+        badge: 'badge-gp'
+      },
+      peds_endo: {
+        short: 'Peds Endo',
+        full: 'Pediatric Endocrinology',
+        desc: 'Diabetes & DKA, Growth, Puberty, Thyroid, Adrenal, Bone',
+        theme: 'theme-pe',
+        badge: 'badge-pe'
+      },
+      peds_heme_onc: {
+        short: 'Hem/Onc/BMT',
+        full: 'Pediatric Hem / Onc / BMT',
+        desc: 'Leukemia, Solid/CNS Tumors, HSCT & CAR-T, Coagulation, Sickle/Thal',
+        theme: 'theme-ho',
+        badge: 'badge-ho'
+      }
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s = '') => String(s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+    function folderSvg(folder = '') {
+      const f = folder.toLowerCase();
+      if (f.includes('diabetes') || f.includes('hematology') || f.includes('hemoglobin'))
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>';
+      if (f.includes('bmt') || f.includes('leukemia') || f.includes('tumor'))
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 3c0 4.5 8 4.5 8 9s-8 4.5-8 9M16 3c0 4.5-8 4.5-8 9s8 4.5 8 9"/></svg>';
+      if (f.includes('growth') || f.includes('obesity') || f.includes('bone'))
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>';
+      if (f.includes('respiratory') || f.includes('acute'))
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>';
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M2 12h20"/></svg>';
+    }
+
+    function statToneClass(val = '', lbl = '') {
+      const s = `${val} ${lbl}`.toLowerCase();
+      if (s.includes('↓') || s
