@@ -17,13 +17,17 @@ SUPABASE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"].strip()
 GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
 MAX_PER_CATEGORY = int(os.environ.get("MAX_PER_CATEGORY", "12"))
 MIN_CLINICAL_SCORE = 7
+MAX_GUIDELINE_AGE_MONTHS = 18
+NEWEST_SLICE = 18
+BACKFILL_SLICE = 16
 
-USER_AGENT = "PedsReelsClinical/3.0 (High-Impact Pediatric Literature & Audio Digest)"
+USER_AGENT = "PedsReelsClinical/3.1 (High-Impact Pediatric Literature & Audio Digest)"
 GEMINI_ENDPOINT = (
     f"https://generativelanguage.googleapis.com/v1beta/models/"
     f"gemini-3.5-flash-lite:generateContent?key={GEMINI_KEY}"
 )
 GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+REJECTED_CACHE_PATH = "state/rejected_pmids.json"
 
 PEDS_POPULATION = (
     '("Child"[Mesh] OR "Adolescent"[Mesh] OR "Infant"[Mesh] OR '
@@ -36,14 +40,25 @@ HIGH_YIELD_STUDY_TYPES = (
     '"Randomized Controlled Trial"[pt] OR "Clinical Trial, Phase III"[pt] OR '
     '"Clinical Trial, Phase II"[pt] OR "Multicenter Study"[pt] OR '
     '"Systematic Review"[pt] OR "Meta-Analysis"[pt] OR '
-    '("Review"[pt] AND (guideline*[ti] OR consensus[ti] OR statement[ti] OR recommendation*[ti])))'
+    '"American Academy of Pediatrics"[cn] OR '
+    '"clinical practice guideline*"[ti] OR "policy statement"[ti] OR "clinical report"[ti] OR '
+    '"consensus statement"[ti] OR "position statement"[ti] OR "expert consensus"[ti] OR '
+    'randomized[ti] OR randomised[ti] OR "meta-analysis"[ti] OR "systematic review"[ti] OR '
+    '("Review"[pt] AND (guideline*[ti] OR consensus[ti] OR statement[ti] OR recommendation*[ti])) OR '
+    '(("prospective cohort"[tiab] OR registry[tiab]) AND '
+    ' (CIBMTR[tiab] OR EBMT[tiab] OR "Children\'s Oncology Group"[tiab] OR SIOP[tiab] OR '
+    '  SWEET[tiab] OR "T1D Exchange"[tiab])))'
 )
 
 STRICT_EXCLUSIONS = (
+    'AND English[la] AND hasabstract[text] '
     'NOT ("Case Reports"[pt] OR "Letter"[pt] OR "Editorial"[pt] OR '
-    '"Comment"[pt] OR "Published Erratum"[pt] OR "Clinical Trial Protocol"[pt] OR "Preprint"[pt]) '
+    '"Comment"[pt] OR "Published Erratum"[pt] OR "Clinical Trial Protocol"[pt] OR "Preprint"[pt] OR '
+    '"Retracted Publication"[pt] OR "Retraction of Publication"[pt] OR "Expression of Concern"[pt]) '
     'NOT ("Animals"[Mesh] NOT "Humans"[Mesh]) '
-    'NOT ("study protocol"[ti] OR mice[tiab] OR murine[tiab] OR "in vitro"[tiab] OR zebrafish[tiab])'
+    'NOT ("study protocol"[ti] OR mice[ti] OR murine[ti] OR rat[ti] OR rats[ti] OR '
+    '"in vitro"[ti] OR zebrafish[ti] OR xenograft*[ti] OR "cell line*"[ti]) '
+    'NOT ("child-bearing"[tiab] OR "childbearing"[tiab] OR "Child-Pugh"[tiab])'
 )
 
 FLAGSHIP_JOURNALS = {
@@ -62,12 +77,52 @@ FLAGSHIP_JOURNALS = {
     "pediatric blood & cancer",
     "jama pediatrics",
     "pediatrics",
+    "the journal of pediatrics",
+    "archives of disease in childhood",
+    "archives of disease in childhood. fetal and neonatal edition",
     "diabetes care",
     "the journal of clinical endocrinology and metabolism",
+    "pediatric diabetes",
+    "hormone research in paediatrics",
+    "clinical infectious diseases : an official publication of the infectious diseases society of america",
+    "the european respiratory journal",
+    "european respiratory journal",
+    "the journal of allergy and clinical immunology",
+    "journal of thrombosis and haemostasis : jth",
     "cochrane database of systematic reviews",
 }
 
-# Subspecialties run before gen_peds so Big-4 subspecialty trials land in their exact specialty
+MAJOR_SOCIETY_REGEX = re.compile(
+    r"\b("
+    r"american academy of pediatrics|aap|ispad|european society for paediatric endocrinology|espe|"
+    r"endocrine society|american diabetes association|children's oncology group|cog|siop|cibmtr|ebmt|"
+    r"american society of hematology|ash|infectious diseases society of america|idsa|"
+    r"global initiative for asthma|gina|rcpch|nice guideline|surviving sepsis|"
+    r"pediatric advanced life support|neonatal resuscitation"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+GUIDELINE_TERMS = (
+    "guideline",
+    "consensus",
+    "recommendation",
+    "policy statement",
+    "clinical report",
+    "position statement",
+    "practice parameter",
+)
+
+# Single-topic recurring living guidelines for automatic version deduplication
+LIVING_GUIDELINE_SERIES = {
+    "gina_asthma": re.compile(r"\b(gina|global initiative for asthma)\b", re.IGNORECASE),
+    "surviving_sepsis_peds": re.compile(r"\bsurviving sepsis campaign\b", re.IGNORECASE),
+    "pals_resuscitation": re.compile(r"\bpediatric advanced life support\b", re.IGNORECASE),
+    "nrp_resuscitation": re.compile(r"\bneonatal resuscitation\b.*\b(guideline|update|recommendation|part)\b", re.IGNORECASE),
+    "naepp_asthma": re.compile(r"\b(naepp|national asthma education and prevention program)\b", re.IGNORECASE),
+}
+
+# Subspecialties run before gen_peds so Big-4 & flagship pediatric subspecialty trials land in their exact specialty
 QUERIES = [
     (
         "peds_heme_onc",
@@ -77,7 +132,8 @@ QUERIES = [
         '  (("J Clin Oncol"[Journal] OR "Blood"[Journal] OR "Blood Adv"[Journal] OR '
         '    "Lancet Oncol"[Journal] OR "Lancet Haematol"[Journal] OR "Leukemia"[Journal] OR '
         '    "Haematologica"[Journal] OR "Br J Haematol"[Journal] OR "Am J Hematol"[Journal] OR '
-        '    "Transplant Cell Ther"[Journal] OR "Bone Marrow Transplant"[Journal] OR "Neuro Oncol"[Journal]) '
+        '    "Transplant Cell Ther"[Journal] OR "Bone Marrow Transplant"[Journal] OR '
+        '    "Neuro Oncol"[Journal] OR "J Thromb Haemost"[Journal]) '
         f"   AND {PEDS_POPULATION}) "
         "  OR "
         '  (("N Engl J Med"[Journal] OR "Lancet"[Journal] OR "JAMA"[Journal] OR "BMJ"[Journal] OR '
@@ -104,7 +160,8 @@ QUERIES = [
         '    "Clin Endocrinol (Oxf)"[Journal] OR "Thyroid"[Journal] OR "J Bone Miner Res"[Journal]) '
         f"   AND {PEDS_POPULATION}) "
         "  OR "
-        '  (("N Engl J Med"[Journal] OR "Lancet"[Journal] OR "JAMA"[Journal] OR "BMJ"[Journal]) '
+        '  (("N Engl J Med"[Journal] OR "Lancet"[Journal] OR "JAMA"[Journal] OR "BMJ"[Journal] OR '
+        '    "Pediatrics"[Journal] OR "JAMA Pediatr"[Journal] OR "Lancet Child Adolesc Health"[Journal]) '
         f"   AND {PEDS_POPULATION} "
         '   AND ("Endocrine System Diseases"[Mesh] OR "Diabetes Mellitus"[Mesh] OR '
         '        "Growth Disorders"[Mesh] OR "Thyroid Diseases"[Mesh] OR "Puberty"[Mesh] OR '
@@ -118,12 +175,14 @@ QUERIES = [
         "("
         '  ("Pediatrics"[Journal] OR "JAMA Pediatr"[Journal] OR '
         '   "Lancet Child Adolesc Health"[Journal] OR "Arch Dis Child"[Journal] OR '
+        '   "Arch Dis Child Fetal Neonatal Ed"[Journal] OR '
         '   "J Pediatr"[Journal] OR "Eur J Pediatr"[Journal] OR "Acta Paediatr"[Journal] OR '
         '   "Pediatr Crit Care Med"[Journal] OR "Pediatr Infect Dis J"[Journal] OR '
         '   "J Pediatr Gastroenterol Nutr"[Journal] OR "Pediatr Pulmonol"[Journal]) '
         "  OR "
         '  (("N Engl J Med"[Journal] OR "Lancet"[Journal] OR "JAMA"[Journal] OR '
-        '    "BMJ"[Journal] OR "Cochrane Database Syst Rev"[Journal]) '
+        '    "BMJ"[Journal] OR "Cochrane Database Syst Rev"[Journal] OR '
+        '    "Clin Infect Dis"[Journal] OR "Eur Respir J"[Journal] OR "J Allergy Clin Immunol"[Journal]) '
         f"   AND {PEDS_POPULATION})"
         f") AND {HIGH_YIELD_STUDY_TYPES} {STRICT_EXCLUSIONS}",
     ),
@@ -178,23 +237,107 @@ def call_gemini_json(parts):
                 raise
 
 
-def get_existing_pmids():
+def detect_living_series(title):
+    for series_key, pattern in LIVING_GUIDELINE_SERIES.items():
+        if pattern.search(title or ""):
+            return series_key
+    return None
+
+
+def extract_edition_year(title, pub_date):
+    years = [int(y) for y in re.findall(r"\b(202\d)\b", title or "")]
+    if years:
+        return max(years)
+    if pub_date and re.match(r"^\d{4}", pub_date):
+        return int(pub_date[:4])
+    return 0
+
+
+def months_since_pub(pub_date):
+    if not pub_date or not re.match(r"^\d{4}-\d{2}", pub_date):
+        return 999
+    now_hk = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)
+    yr, mo = int(pub_date[:4]), int(pub_date[5:7])
+    return max(0, (now_hk.year - yr) * 12 + (now_hk.month - mo))
+
+
+def is_guideline_like(title, pub_types=None):
+    pt_str = " ".join(pub_types or []).lower()
+    t_str = (title or "").lower()
+    return any(term in pt_str or term in t_str for term in GUIDELINE_TERMS)
+
+
+def get_existing_state():
+    """Returns (existing_pmids_set, living_guideline_tracker_dict)."""
     pmids = set()
+    living_tracker = {}  # series_key -> {"latest_year": int, "rows": [(pmid, year), ...]}
     offset = 0
     batch_size = 1000
     headers = supabase_headers()
     while True:
-        url = f"{SUPABASE_URL}/rest/v1/reels?select=pmid&limit={batch_size}&offset={offset}"
+        url = f"{SUPABASE_URL}/rest/v1/reels?select=pmid,title,pub_date&limit={batch_size}&offset={offset}"
         rows = http_json(url, headers=headers)
         if not rows:
             break
         for r in rows:
-            if r.get("pmid"):
-                pmids.add(str(r["pmid"]))
+            pmid = str(r.get("pmid") or "").strip()
+            if not pmid:
+                continue
+            pmids.add(pmid)
+            title = r.get("title") or ""
+            pub_date = r.get("pub_date") or ""
+            if is_guideline_like(title):
+                s_key = detect_living_series(title)
+                if s_key:
+                    yr = extract_edition_year(title, pub_date)
+                    entry = living_tracker.setdefault(s_key, {"latest_year": 0, "rows": []})
+                    entry["latest_year"] = max(entry["latest_year"], yr)
+                    entry["rows"].append((pmid, yr))
         if len(rows) < batch_size:
             break
         offset += batch_size
-    return pmids
+    return pmids, living_tracker
+
+
+def load_rejected_pmids():
+    """Loads previously rejected low-yield PMIDs from Supabase Storage so we do not re-score them."""
+    url = f"{SUPABASE_URL}/storage/v1/object/podcasts/{REJECTED_CACHE_PATH}"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **supabase_headers()})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            arr = json.loads(resp.read().decode("utf-8"))
+            if isinstance(arr, list):
+                return {str(x) for x in arr if x}
+    except Exception:
+        pass
+    return set()
+
+
+def save_rejected_pmids(rejected_set):
+    if not rejected_set:
+        return
+    try:
+        raw = json.dumps(sorted(rejected_set)).encode("utf-8")
+        upload_storage_bytes(REJECTED_CACHE_PATH, raw, "application/json")
+    except Exception as e:
+        print(f"Rejected PMID cache update skipped: {e}")
+
+
+def mark_older_editions_superseded(older_pmids, new_year):
+    headers = supabase_headers({"Content-Type": "application/json"})
+    for old_pmid in older_pmids:
+        try:
+            url = f"{SUPABASE_URL}/rest/v1/reels?pmid=eq.{urllib.parse.quote(str(old_pmid))}"
+            http_json(
+                url,
+                method="PATCH",
+                headers=headers,
+                payload={"evidence_badge": f"Superseded by {new_year} Update"},
+                timeout=20,
+            )
+            print(f"[guideline] Marked older edition PMID {old_pmid} as Superseded by {new_year} Update")
+        except Exception as e:
+            print(f"[guideline] Could not mark older PMID {old_pmid}: {e}")
 
 
 def search_pubmed(term):
@@ -203,6 +346,7 @@ def search_pubmed(term):
         "term": term,
         "reldate": 1095,
         "datetype": "pdat",
+        "sort": "pub_date",
         "retmax": 5000,
         "retmode": "json",
     })
@@ -240,19 +384,38 @@ def score_article_priority(art):
     pub_types_lower = " ".join(art.get("pub_types", [])).lower()
     title_lower = art["title"].lower()
     journal_lower = art["journal"].lower()
+    society_haystack = f"{art['title']} {art.get('collective_names', '')} {art['raw_abstract'][:450]}"
+    has_major_society = bool(MAJOR_SOCIETY_REGEX.search(society_haystack))
+    guideline_flag = is_guideline_like(art["title"], art.get("pub_types"))
+    age_months = months_since_pub(art.get("pub_date"))
 
-    if any(k in pub_types_lower or k in title_lower for k in ("guideline", "consensus", "recommendation", "statement")):
+    if guideline_flag and age_months <= MAX_GUIDELINE_AGE_MONTHS:
         pts += 5
+        if has_major_society:
+            pts += 6
+    elif has_major_society:
+        pts += 2
+
     if journal_lower in FLAGSHIP_JOURNALS:
         pts += 4
-    if any(k in pub_types_lower for k in ("randomized controlled trial", "meta-analysis", "systematic review")):
+
+    if any(
+        k in pub_types_lower or k in title_lower
+        for k in ("randomized controlled trial", "randomised", "randomized", "meta-analysis", "systematic review")
+    ):
         pts += 3
+
+    if age_months <= 3:
+        pts += 3
+    elif age_months <= 12:
+        pts += 2
+
     if art.get("pmcid"):
         pts += 1
     return pts
 
 
-def fetch_pubmed_xml(pmids):
+def fetch_pubmed_xml(pmids, living_tracker):
     if not pmids:
         return []
     params = urllib.parse.urlencode({"db": "pubmed", "id": ",".join(pmids), "retmode": "xml"})
@@ -262,6 +425,8 @@ def fetch_pubmed_xml(pmids):
         root = ET.fromstring(resp.read())
 
     articles = []
+    batch_series_best = {}
+
     for art in root.findall(".//PubmedArticle"):
         pmid = art.findtext(".//MedlineCitation/PMID", "").strip()
         title_el = art.find(".//ArticleTitle")
@@ -269,6 +434,9 @@ def fetch_pubmed_xml(pmids):
         journal = art.findtext(".//Journal/Title", "").strip()
         pub_date = parse_safe_date(art)
         pub_types = [pt.text.strip() for pt in art.findall(".//PublicationTypeList/PublicationType") if pt.text]
+        collective_names = " ".join(
+            c.text.strip() for c in art.findall(".//AuthorList//CollectiveName") if c.text
+        )
 
         abs_parts = []
         for elem in art.findall(".//Abstract/AbstractText"):
@@ -281,6 +449,22 @@ def fetch_pubmed_xml(pmids):
         if not pmid or not title or len(abstract) < 180:
             continue
 
+        # Skip stale guidelines from multi-year backfill (>18 months old)
+        guideline_flag = is_guideline_like(title, pub_types)
+        if guideline_flag and months_since_pub(pub_date) > MAX_GUIDELINE_AGE_MONTHS:
+            print(f"[filter] Skipped older guideline ({pub_date}): PMID {pmid} — {title[:75]}")
+            continue
+
+        # Deduplicate single-topic living guidelines against database
+        s_key = detect_living_series(title) if guideline_flag else None
+        ed_year = extract_edition_year(title, pub_date) if s_key else 0
+        if s_key and s_key in living_tracker and ed_year <= living_tracker[s_key]["latest_year"]:
+            print(
+                f"[filter] Skipped older/duplicate {s_key} edition ({ed_year} <= "
+                f"{living_tracker[s_key]['latest_year']}): PMID {pmid}"
+            )
+            continue
+
         doi, pmcid = None, None
         for aid in art.findall(".//PubmedData/ArticleIdList/ArticleId"):
             id_type = aid.attrib.get("IdType")
@@ -290,7 +474,7 @@ def fetch_pubmed_xml(pmids):
             elif id_type == "pmc" and val:
                 pmcid = val if val.startswith("PMC") else f"PMC{val}"
 
-        articles.append({
+        item = {
             "pmid": pmid,
             "title": title,
             "journal": journal,
@@ -300,7 +484,21 @@ def fetch_pubmed_xml(pmids):
             "pmcid": pmcid,
             "raw_abstract": abstract,
             "pub_types": pub_types,
-        })
+            "collective_names": collective_names,
+            "living_series": s_key,
+            "edition_year": ed_year,
+        }
+
+        # If two editions of the same living guideline appear in the same batch, keep only the newest year
+        if s_key:
+            prev = batch_series_best.get(s_key)
+            if prev and prev["edition_year"] >= ed_year:
+                continue
+            if prev and prev in articles:
+                articles.remove(prev)
+            batch_series_best[s_key] = item
+
+        articles.append(item)
 
     articles.sort(key=score_article_priority, reverse=True)
     return articles
@@ -418,26 +616,27 @@ Summarize STRICTLY from the provided abstract. Never invent statistics, dosing, 
 Whenever visual/infographic data is generated in "visual_abstract", double-check every label, number, unit, and step to ensure ZERO wrong information, ZERO ambiguously confusing presentation, ZERO misspellings, and ZERO corrupted formatting.
 
 Return valid JSON with these exact keys:
-- "clinical_relevance_score": integer 1 to 10 rating bedside practice utility for a pediatrician or subspecialist (score <7 if purely administrative, health-economics modeling without clinical action, obscure questionnaire validation, or preliminary bench science)
+- "clinical_relevance_score": integer 1 to 10 rating bedside practice utility for a pediatrician or pediatric subspecialist. Score <7 if ANY of the following apply: (a) predominantly adult cohort without distinct pediatric/adolescent clinical applicability or outcomes, (b) purely administrative, health-economics modeling without bedside clinical action, (c) obscure questionnaire validation, or (d) preliminary animal/bench science. Give 9-10 to major society practice guidelines (e.g., AAP, ISPAD, ESPE, COG, SIOP, IDSA, GINA, RCPCH) and practice-changing pediatric RCTs or meta-analyses.
 - "impact_tier": choose ONE from ["Practice Guideline", "Landmark RCT", "Meta-Analysis / Systematic Review", "High-Impact Clinical Study"]
 - "topic_folder": choose ONE best fit from [{folder_options}]
 - "hook": 1 punchy sentence clinical takeaway (max 25 words)
 - "key_bullets": array of 3 concise, actionable clinical bullets (max 24 words each)
-- "evidence_badge": short label e.g. "Phase III RCT • n=640" or "2026 Consensus Guideline" or "Meta-Analysis • 18 Trials"
+- "evidence_badge": short label e.g. "Phase III RCT • n=640" or "2026 AAP Guideline" or "Meta-Analysis • 18 Trials"
 - "tags": array of 2-4 short clinical tags without #
 - "deep_dive_markdown": single plain-text string with 3 clear headings: PICO Breakdown, Key Numbers & Outcomes, Clinical Caveats & Limitations
 - "visual_abstract": object summarizing the core visual takeaway using ONLY verified abstract facts:
-  * "headline_stats": array of 2-3 metric pills [{{"value":"e.g. n=840 or ↓ 34% or 5y EFS 88%","label":"2-4 word context"}}]
-  * "type": choose "comparison" (ONLY if 2-3 arms share the exact same numeric unit like % survival, % response, or days), "flow" (for guidelines, diagnostic algorithms, or conditioning/treatment pathways), or "stat_strip"
-  * "title": clear 3-7 word chart title
-  * If type=="comparison": include "bars": [{{"label":"Arm name","value":88.4,"display":"88.4%"}}, ...] and "note": "p-value or HR/CI from abstract"
-  * If type=="flow": include "steps": [{{"stage":"1. Target / Trigger","detail":"concise criterion"}}, {{"stage":"2. Regimen / Action","detail":"concise intervention"}}, {{"stage":"3. Clinical Target","detail":"concise outcome"}}]
+  - "headline_stats": array of 2-3 metric pills [{{"value":"e.g. n=840 or ↓ 34% or 5y EFS 88%","label":"2-4 word context"}}]
+  - "type": choose "comparison" (ONLY if 2-3 arms share the exact same numeric unit like % survival, % response, or days), "flow" (for guidelines, diagnostic algorithms, or conditioning/treatment pathways), or "stat_strip"
+  - "title": clear 3-7 word chart title
+  - If type=="comparison": include "bars": [{{"label":"Arm name","value":88.4,"display":"88.4%"}}, ...] and "note": "p-value or HR/CI from abstract"
+  - If type=="flow": include "steps": [{{"stage":"1. Target / Trigger","detail":"concise criterion"}}, {{"stage":"2. Regimen / Action","detail":"concise intervention"}}, {{"stage":"3. Clinical Target","detail":"concise outcome"}}]
 - "exam_qa": array of 2 items:
   1) {{"type":"mcq","question":"board-style clinical vignette based strictly on this paper","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A","rationale":"1-2 sentences"}}
   2) {{"type":"qa","question":"rapid-fire clinic recall question","answer":"concise answer","rationale":"1 sentence"}}
 
 TITLE: {article['title']}
 JOURNAL: {article['journal']} ({article['pub_date']})
+CORPORATE / SOCIETY AUTHOR: {article.get('collective_names') or 'N/A'}
 PUBLICATION TYPES: {', '.join(article.get('pub_types', []))}
 ABSTRACT:
 {article['raw_abstract']}
@@ -697,32 +896,49 @@ PAPERS:
         print(f"[podcast] Morning podcast skipped: {e}")
 
 
+def select_candidates_newest_plus_backfill(unseen_pmids):
+    """Prioritizes newly published papers first while mixing in evergreen 3-year backfill."""
+    newest = unseen_pmids[:NEWEST_SLICE]
+    older_pool = unseen_pmids[NEWEST_SLICE:]
+    backfill_count = min(BACKFILL_SLICE, len(older_pool))
+    backfill = random.sample(older_pool, backfill_count) if backfill_count > 0 else []
+    return newest + backfill
+
+
 def main():
-    existing = get_existing_pmids()
-    print(f"Existing papers in database: {len(existing)}")
+    existing_saved, living_tracker = get_existing_state()
+    rejected_pmids = load_rejected_pmids()
+    seen_or_rejected = set(existing_saved) | set(rejected_pmids)
+    rejected_dirty = False
+
+    print(
+        f"Existing papers in database: {len(existing_saved)} | "
+        f"Cached low-yield rejections: {len(rejected_pmids)}"
+    )
     newly_saved = []
 
     for category, query in QUERIES:
         total_pool, all_pmids = search_pubmed(query)
-        unseen_pmids = [p for p in all_pmids if p not in existing]
+        unseen_pmids = [p for p in all_pmids if p not in seen_or_rejected]
         print(f"[{category}] High-impact 3-year PubMed pool: {total_pool} total | {len(unseen_pmids)} unseen")
 
-        random.shuffle(unseen_pmids)
-        candidate_pmids = unseen_pmids[: MAX_PER_CATEGORY + 22]
-        articles = fetch_pubmed_xml(candidate_pmids)
+        candidate_pmids = select_candidates_newest_plus_backfill(unseen_pmids)
+        articles = fetch_pubmed_xml(candidate_pmids, living_tracker)
         added = 0
 
         for art in articles:
             if added >= MAX_PER_CATEGORY:
                 break
-            if art["pmid"] in existing:
+            if art["pmid"] in seen_or_rejected:
                 continue
             try:
                 summary = summarize_with_gemini(art, category)
                 clin_score = int(summary.get("clinical_relevance_score") or 8)
                 if clin_score < MIN_CLINICAL_SCORE:
                     print(f"[{category}] Rejected low-yield paper ({clin_score}/10): PMID {art['pmid']}")
-                    existing.add(art["pmid"])
+                    seen_or_rejected.add(art["pmid"])
+                    rejected_pmids.add(art["pmid"])
+                    rejected_dirty = True
                     time.sleep(4)
                     continue
 
@@ -734,7 +950,8 @@ def main():
                 clean_tags = [str(t).lstrip("#").strip() for t in raw_tags if str(t).strip()][:5]
                 bullets = [str(b).strip() for b in (summary.get("key_bullets") or []) if str(b).strip()][:4]
 
-                clean_art = {k: v for k, v in art.items() if k != "pub_types"}
+                internal_keys = {"pub_types", "collective_names", "living_series", "edition_year"}
+                clean_art = {k: v for k, v in art.items() if k not in internal_keys}
                 record = {
                     **clean_art,
                     "category": category,
@@ -754,15 +971,33 @@ def main():
                     "visual_verified": bool(va_ok or fig_url),
                 }
                 upsert_reel(record)
-                existing.add(art["pmid"])
+                seen_or_rejected.add(art["pmid"])
                 newly_saved.append(record)
                 added += 1
+
+                # If this is a newer edition of a living guideline, flag older stored rows
+                s_key = art.get("living_series")
+                ed_year = art.get("edition_year") or 0
+                if s_key and ed_year > 0:
+                    entry = living_tracker.setdefault(s_key, {"latest_year": 0, "rows": []})
+                    older_ids = [old_id for old_id, old_yr in entry["rows"] if old_yr < ed_year]
+                    if older_ids:
+                        mark_older_editions_superseded(older_ids, ed_year)
+                    entry["latest_year"] = max(entry["latest_year"], ed_year)
+                    entry["rows"].append((art["pmid"], ed_year))
+
                 fig_note = " + Verified PMC Figure" if fig_url else ""
-                print(f"[{category}] Saved {added}/{MAX_PER_CATEGORY} (Score {clin_score}/10{fig_note}): PMID {art['pmid']} ({art['journal']})")
+                print(
+                    f"[{category}] Saved {added}/{MAX_PER_CATEGORY} "
+                    f"(Score {clin_score}/10{fig_note}): PMID {art['pmid']} ({art['journal']})"
+                )
                 time.sleep(7)
             except Exception as e:
                 print(f"[{category}] Skipped PMID {art['pmid']}: {e}")
                 time.sleep(5)
+
+    if rejected_dirty:
+        save_rejected_pmids(rejected_pmids)
 
     generate_morning_podcast(newly_saved)
 
